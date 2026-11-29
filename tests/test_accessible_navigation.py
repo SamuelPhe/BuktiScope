@@ -9,7 +9,7 @@ def test_main_content_has_a_keyboard_skip_link():
     css = (ROOT / "static" / "styles.css").read_text(encoding="utf-8")
 
     assert '<a class="skip-link" href="#main-content">Lewati ke konten utama</a>' in html
-    assert '<main class="shell" id="main-content">' in html
+    assert '<main class="shell" id="main-content" tabindex="-1">' in html
     assert ".skip-link:focus" in css
 
 
