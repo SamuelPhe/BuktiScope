@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 import pytest
 from PIL import Image
 
-from app.main import analyze_receipt, app, analyzer
+from app.main import _analyze_receipt_request, app, analyzer
 
 
 def make_png() -> bytes:
@@ -128,7 +128,41 @@ def test_invalid_amount_header_is_rejected_before_reading_body():
 
     request = TrackingRequest()
     with pytest.raises(HTTPException) as error:
-        asyncio.run(analyze_receipt(request))
+        asyncio.run(_analyze_receipt_request(request))
 
     assert error.value.status_code == 400
+    assert request.consumed is False
+
+
+def test_invalid_recipient_header_is_rejected_before_reading_body():
+    class TrackingRequest:
+        headers = {"x-expected-recipient": "A" * 101}
+        consumed = False
+
+        async def stream(self):
+            self.consumed = True
+            yield make_png()
+
+    request = TrackingRequest()
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(_analyze_receipt_request(request))
+
+    assert error.value.status_code == 400
+    assert request.consumed is False
+
+
+def test_oversized_content_length_is_rejected_before_reading_body():
+    class TrackingRequest:
+        headers = {"content-length": "999999999999999999999999999999"}
+        consumed = False
+
+        async def stream(self):
+            self.consumed = True
+            yield make_png()
+
+    request = TrackingRequest()
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(_analyze_receipt_request(request))
+
+    assert error.value.status_code == 413
     assert request.consumed is False
