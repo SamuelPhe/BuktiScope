@@ -149,7 +149,7 @@ def test_evaluate_manifest_writes_aggregate_and_sample_reports(tmp_path, monkeyp
         calls += 1
         hotspot = (
             {"x": 10, "y": 10, "width": 10, "height": 20}
-            if calls == 4
+            if calls >= 4
             else {"x": 0, "y": 0, "width": 10, "height": 10}
         )
         return {"available": True, "hotspots": [hotspot]}
@@ -161,15 +161,18 @@ def test_evaluate_manifest_writes_aggregate_and_sample_reports(tmp_path, monkeyp
 
     assert summary["metrics"]["edited"]["field_overlap_rate"] == 0.0
     assert summary["metrics"]["unmodified"]["hotspot_presence_rate"] == 1.0
-    assert summary["post_compression_patch"]["patched_field_overlap_rate"] == 1.0
-    assert summary["post_compression_patch"]["patched_mean_field_coverage"] == 0.5
-    assert summary["post_compression_patch"]["paired_clean_mean_field_coverage"] == 0.0
+    for quality in ("72", "35"):
+        patch_metrics = summary["post_compression_patch"]["by_patch_quality"][quality]
+        assert patch_metrics["patched_field_overlap_rate"] == 1.0
+        assert patch_metrics["patched_mean_field_coverage"] == 0.5
+        assert patch_metrics["paired_clean_mean_field_coverage"] == 0.0
     assert json.loads((output_dir / "summary.json").read_text(encoding="utf-8")) == summary
     with (output_dir / "samples.csv").open("r", newline="", encoding="utf-8") as handle:
         sample_rows = list(csv.DictReader(handle))
-    assert len(sample_rows) == 4
+    assert len(sample_rows) == 5
     patch_row = sample_rows[-1]
     assert patch_row["scenario"] == "postcompression_local_patch"
+    assert patch_row["patch_quality"] == "35"
     assert patch_row["field_coverage"] == "0.5000"
     assert patch_row["paired_clean_field_coverage"] == "0.0000"
     assert json.loads(patch_row["hotspots_json"])[0]["x"] == 10
