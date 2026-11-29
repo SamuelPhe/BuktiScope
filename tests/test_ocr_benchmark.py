@@ -176,8 +176,20 @@ def test_evaluate_manifest_reports_decoy_amount_candidates(tmp_path):
     assert report["metrics"]["expected_transfer_labeled_candidate_count"] == 1
     assert report["metrics"]["expected_transfer_label_match_rate_when_labeled"] == 1.0
     assert report["metrics"]["transfer_labeled_candidate_precision"] == 1.0
+    consistency = report["metrics"]["transaction_amount_consistency"]
+    assert consistency["sample_count"] == 1
+    assert consistency["samples_checked"] == 1
+    assert consistency["consistent_samples"] == 1
+    assert consistency["mismatched_samples"] == 0
+    assert consistency["consistency_match_rate_when_checked"] == 1.0
     with (output_dir / "samples.csv").open(encoding="utf-8", newline="") as handle:
         row = next(csv.DictReader(handle))
+    assert row["amount_consistency_status"] == "consistent"
+    assert row["amount_consistency_checked"] == "True"
+    assert row["consistency_calculated_debit_total_idr"] == "252500"
+    assert row["consistency_detected_debit_total_idr"] == "252500"
+    assert row["consistency_difference_idr"] == "0"
+    assert json.loads(row["consistency_missing_roles"]) == []
     assert row["amount_candidate_count"] == "3"
     assert row["extracted_amounts_idr"] == "[250000, 2500, 252500]"
     assert json.loads(row["amount_role_counts"]) == {
@@ -191,6 +203,27 @@ def test_evaluate_manifest_reports_decoy_amount_candidates(tmp_path):
     assert json.loads(row["transfer_labeled_amounts_idr"]) == [250000]
     assert row["expected_in_transfer_label"] == "True"
     assert row["expected_transfer_labeled_candidate_count"] == "1"
+
+
+def test_ocr_benchmark_summarizes_transaction_consistency_states():
+    records = [
+        {"amount_consistency_status": "consistent", "amount_consistency_checked": True},
+        {"amount_consistency_status": "mismatch", "amount_consistency_checked": True},
+        {"amount_consistency_status": "ambiguous", "amount_consistency_checked": False},
+        {"amount_consistency_status": "insufficient_data", "amount_consistency_checked": False},
+        {"amount_consistency_status": "insufficient_confidence", "amount_consistency_checked": False},
+    ]
+
+    metrics = benchmark_module.summarize_transaction_amount_consistency(records)
+
+    assert metrics["sample_count"] == 5
+    assert metrics["samples_checked"] == 2
+    assert metrics["consistent_samples"] == 1
+    assert metrics["mismatched_samples"] == 1
+    assert metrics["consistency_match_rate_when_checked"] == 0.5
+    assert metrics["status_counts"]["ambiguous"] == 1
+    assert metrics["status_counts"]["insufficient_data"] == 1
+    assert metrics["status_counts"]["insufficient_confidence"] == 1
 
 
 def test_manifest_rejects_non_synthetic_rows(tmp_path):
