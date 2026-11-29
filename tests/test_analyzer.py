@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import base64
 import io
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 
 import pytest
 from PIL import Image, PngImagePlugin
@@ -829,3 +832,43 @@ def test_tesseract_word_coordinates_scale_back_to_original_image(monkeypatch):
     assert result["words"][0]["height"] == 33
     assert result["words"][0]["line_key"] == "1:1:1"
     assert result["words"][1]["line_key"] == "1:1:1"
+
+
+def test_duplicate_history_is_safe_during_parallel_analysis(monkeypatch):
+    instance = Analyzer.create()
+    raw = png_bytes()
+    instance.seen_phashes = {f"{index:064x}": f"{index:016x}" for index in range(40)}
+
+    active = 0
+    maximum_active = 0
+    counter_lock = Lock()
+    original_distance = analyzer_module.hamming_distance
+
+    def track_parallel_distance(left, right):
+        nonlocal active, maximum_active
+        with counter_lock:
+            active += 1
+            maximum_active = max(maximum_active, active)
+        time.sleep(0.001)
+        try:
+            return original_distance(left, right)
+        finally:
+            with counter_lock:
+                active -= 1
+
+    monkeypatch.setattr(analyzer_module, "hamming_distance", track_parallel_distance)
+    monkeypatch.setattr(analyzer_module, "_run_ocr_with_fallback", lambda *_args, **_kwargs: {
+        "available": False, "language": None, "text": "",
+        "confidence": None, "words": [], "ocr_strategy": "ocr_unavailable",
+    })
+
+    # Two identical requests should serialize the shared duplicate-history check:
+    # exactly one is new, and the other should see it as a duplicate.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(
+            lambda _: instance.analyze(raw, "receipt.png"),
+            range(2),
+        ))
+
+    assert maximum_active == 1
+    assert sorted(result["image"]["duplicate_in_session"] for result in results) == [False, True]
