@@ -75,7 +75,7 @@ jobs:
             --split "$DATASET_SPLIT" \
             --output-dir data/ocr-benchmark
       - name: Upload OCR benchmark report
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: buktiscope-synthetic-ocr-${{ github.run_number }}
           path: data/ocr-benchmark/
