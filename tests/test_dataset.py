@@ -70,9 +70,9 @@ def test_synthetic_dataset_builder_creates_grouped_splits(tmp_path):
     assert all(len(layouts) == 1 for layouts in source_layouts.values())
     assert summary["variants_per_source_receipt"] == 19
     assert summary["layout_counts"] == {layout: 19 for layout in LAYOUTS}
-    assert sum(summary["layout_counts_by_split"]["train"].values()) == 18
-    assert sum(summary["layout_counts_by_split"]["validation"].values()) == 18
-    assert sum(summary["layout_counts_by_split"]["test"].values()) == 18
+    assert sum(summary["layout_counts_by_split"]["train"].values()) == 19
+    assert sum(summary["layout_counts_by_split"]["validation"].values()) == 19
+    assert sum(summary["layout_counts_by_split"]["test"].values()) == 19
     assert (output / "manifest.jsonl").is_file()
     assert (output / "DATASET_CARD.json").is_file()
 
@@ -157,12 +157,12 @@ def test_synthetic_dataset_balances_amount_formats_and_typography(tmp_path):
     output = tmp_path / "format-profile-data"
     summary = build_dataset(output, per_split=5, seed=19)
 
-    assert summary["sample_count"] == 270
+    assert summary["sample_count"] == 285
     assert summary["amount_format_counts"] == {
-        format_id: 54 for format_id in AMOUNT_FORMATS
+        format_id: 57 for format_id in AMOUNT_FORMATS
     }
     assert summary["typography_profile_counts"] == {
-        profile: 90 for profile in TYPOGRAPHY_PROFILES
+        profile: 95 for profile in TYPOGRAPHY_PROFILES
     }
 
     with (output / "manifest.csv").open(encoding="utf-8", newline="") as handle:
