@@ -43,7 +43,7 @@ jobs:
           --per-split "$PER_SPLIT"
           --seed "$DATASET_SEED"
       - name: Upload dataset artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: buktiscope-synthetic-dataset-${{ github.run_number }}
           path: data/synthetic/
