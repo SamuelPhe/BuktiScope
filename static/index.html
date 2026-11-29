@@ -10,6 +10,7 @@
   <script src="/static/app.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
   <header class="topbar shell">
     <a class="brand" href="/" aria-label="BuktiScope beranda">
@@ -19,7 +20,7 @@
     <nav><a href="#cara-kerja">Cara kerja</a><a href="/docs" target="_blank" rel="noreferrer">API docs ↗</a><a class="github-link" href="https://github.com/SamuelPhe/BuktiScope" target="_blank" rel="noreferrer">GitHub ↗</a></nav>
   </header>
 
-  <main class="shell">
+  <main class="shell" id="main-content" tabindex="-1">
     <section class="hero">
       <div class="hero-copy">
         <div class="eyebrow"><span class="pulse"></span> LOCAL-FIRST · PRIVACY-AWARE · OPEN SOURCE</div>
@@ -47,9 +48,9 @@
         <form class="upload-panel" id="analyze-form">
           <label class="field-label" for="receipt-file">Bukti transfer</label>
           <label class="dropzone" id="dropzone" for="receipt-file">
-            <input id="receipt-file" name="file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" required>
+            <input id="receipt-file" name="file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" aria-describedby="upload-help upload-error" required>
             <span class="upload-icon">↑</span><strong>Tarik gambar ke sini</strong><span class="drop-sub">atau <u>pilih file dari perangkat</u></span>
-            <span class="format-note">JPG, PNG, WEBP · Maksimum 10 MB</span>
+            <span class="format-note" id="upload-help">JPG, PNG, WEBP · Maksimum 10 MB</span>
           </label>
           <div class="file-preview hidden" id="file-preview"><span class="file-icon">▧</span><span class="file-meta"><b id="file-name">receipt.jpg</b><small id="file-size">0 KB</small></span><button type="button" class="remove-file" id="remove-file" aria-label="Hapus gambar">×</button></div>
           <div class="field-row">
