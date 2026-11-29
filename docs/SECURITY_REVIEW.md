@@ -21,7 +21,8 @@
 | Metadata | Only selected software and timestamp values are returned; full EXIF/GPS data is not copied into the response | Selected metadata can still reveal information about the image's origin |
 | Image retention | The application does not write the original evidence image to an upload folder or database | OS, reverse proxy, host, or process-manager logging/retention is outside this application's control |
 | Browser storage | No `localStorage`, `sessionStorage`, or IndexedDB use was found in the frontend | The current page holds the report in browser memory until it is closed or replaced |
-| UI rendering | OCR text and most dynamic strings are rendered using `textContent` or HTML escaping | Continue treating every OCR/metadata-derived value as untrusted |
+| UI rendering | Dynamic OCR/ELA values inserted into markup are escaped; ELA preview URLs are restricted to generated PNG data URLs | Continue treating every OCR/metadata-derived value as untrusted |
+| Browser response policy | App pages send CSP, anti-framing, `nosniff`, referrer, and permissions headers; API responses use `Cache-Control: no-store` | CSP permits inline styles for the score ring; API docs are intentionally outside the app-page CSP |
 | Duplicate detection | SHA-256 and perceptual hashes are held in bounded in-memory collections, protected by a lock, and cleared at process shutdown | The analyzer is a module-level singleton, so requests handled by one process still share duplicate history |
 
 ## Deployment blockers
