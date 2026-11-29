@@ -62,6 +62,15 @@ def test_amount_consistency_rejects_ambiguous_duplicate_roles():
     assert result["ambiguous_roles"] == ["fee_labeled"]
 
 
+def test_amount_consistency_reports_when_ocr_is_unavailable():
+    result = _assess_transaction_amount_consistency(
+        _complete_regions(), confidence=None, ocr_available=False
+    )
+
+    assert result["status"] == "ocr_unavailable"
+    assert result["checked"] is False
+
+
 def test_amount_consistency_requires_sufficient_ocr_confidence():
     result = _assess_transaction_amount_consistency(
         _complete_regions(), confidence=39.9
