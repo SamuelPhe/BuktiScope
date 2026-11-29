@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import io
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from app.analyzer import _ela_analysis
 
 SPLITS = ("train", "validation", "test")
 REQUIRED_COLUMNS = {
-    "sample_id", "split", "path", "variant", "class_label",
+    "sample_id", "source_receipt_id", "split", "path", "variant", "class_label",
     "manipulation_bbox_xyxy", "synthetic_only",
 }
 LIMITATIONS = [
@@ -72,10 +73,11 @@ def load_manifest(manifest_path: Path, split: str = "test") -> list[dict[str, An
                 raise ValueError(f"Manifest row {line_number} has an unsupported split")
 
             sample_id = str(row.get("sample_id", "")).strip()
+            source_receipt_id = str(row.get("source_receipt_id", "")).strip()
             variant = str(row.get("variant", "")).strip()
             class_label = str(row.get("class_label", "")).strip()
             relative_value = str(row.get("path", "")).strip()
-            if not sample_id or not variant or not relative_value:
+            if not sample_id or not source_receipt_id or not variant or not relative_value:
                 raise ValueError(f"Manifest row {line_number} is missing sample metadata")
             if sample_id in seen_ids:
                 raise ValueError(f"Duplicate sample_id in manifest: {sample_id}")
@@ -101,6 +103,7 @@ def load_manifest(manifest_path: Path, split: str = "test") -> list[dict[str, An
             if split == "all" or row_split == split:
                 samples.append({
                     "sample_id": sample_id,
+                    "source_receipt_id": source_receipt_id,
                     "split": row_split,
                     "path": relative_path.as_posix(),
                     "image_path": image_path,
@@ -148,6 +151,30 @@ def _field_coverage(
     return min(1.0, covered_area / field_area)
 
 
+def _build_postcompression_patch(
+    base: Image.Image,
+    edited: Image.Image,
+    bbox: tuple[int, int, int, int],
+) -> Image.Image:
+    """Paste a separately JPEG-compressed field into a JPEG base, then export again."""
+    x0, y0, x1, y1 = bbox
+
+    # The patch gets its own JPEG compression pass before being placed on the base image.
+    patch_buffer = io.BytesIO()
+    edited.crop(bbox).save(patch_buffer, format="JPEG", quality=72)
+    patch_buffer.seek(0)
+    with Image.open(patch_buffer) as compressed_patch:
+        composite = base.copy()
+        composite.paste(compressed_patch.convert("RGB"), (x0, y0))
+
+    # Re-export the composite so the patch and base share the same final image encoding.
+    output = io.BytesIO()
+    composite.save(output, format="JPEG", quality=94, optimize=True)
+    output.seek(0)
+    with Image.open(output) as result:
+        return result.convert("RGB")
+
+
 def _rate(numerator: int, denominator: int) -> float | None:
     return round(numerator / denominator, 4) if denominator else None
 
@@ -189,6 +216,34 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def summarize_postcompression_patch(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compare local-patch coverage with each matching unmodified JPEG."""
+    patched = [float(item["field_coverage"]) for item in records]
+    clean = [float(item["paired_clean_field_coverage"]) for item in records]
+    gains = [after - before for after, before in zip(patched, clean)]
+    return {
+        "sample_count": len(records),
+        "patched_samples_with_hotspot_overlap": sum(value > 0 for value in patched),
+        "patched_field_overlap_rate": _rate(
+            sum(value > 0 for value in patched), len(patched)
+        ),
+        "patched_mean_field_coverage": (
+            round(sum(patched) / len(patched), 4) if patched else None
+        ),
+        "paired_clean_samples_with_hotspot_overlap": sum(value > 0 for value in clean),
+        "paired_clean_field_overlap_rate": _rate(
+            sum(value > 0 for value in clean), len(clean)
+        ),
+        "paired_clean_mean_field_coverage": (
+            round(sum(clean) / len(clean), 4) if clean else None
+        ),
+        "mean_field_coverage_gain": (
+            round(sum(gains) / len(gains), 4) if gains else None
+        ),
+        "samples_with_positive_coverage_gain": sum(value > 0 for value in gains),
+    }
+
+
 def _write_reports(output_dir: Path, summary: dict[str, Any], records: list[dict[str, Any]]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "summary.json").write_text(
@@ -196,9 +251,10 @@ def _write_reports(output_dir: Path, summary: dict[str, Any], records: list[dict
         encoding="utf-8",
     )
     fields = (
-        "sample_id", "split", "class_label", "variant", "layout_id",
-        "quality_transform", "manipulation", "manipulation_bbox_xyxy",
-        "hotspot_count", "field_coverage", "hotspots_json",
+        "scenario", "sample_id", "source_receipt_id", "split", "class_label",
+        "variant", "layout_id", "quality_transform", "manipulation",
+        "manipulation_bbox_xyxy", "hotspot_count", "field_coverage",
+        "paired_clean_field_coverage", "coverage_gain", "hotspots_json",
     )
     with (output_dir / "samples.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
@@ -209,10 +265,10 @@ def _write_reports(output_dir: Path, summary: dict[str, Any], records: list[dict
                 json.dumps(row["manipulation_bbox_xyxy"])
                 if row["manipulation_bbox_xyxy"] is not None else ""
             )
-            row["field_coverage"] = (
-                f"{float(row['field_coverage']):.4f}"
-                if row["field_coverage"] is not None else ""
-            )
+            for metric in ("field_coverage", "paired_clean_field_coverage", "coverage_gain"):
+                row[metric] = (
+                    f"{float(row[metric]):.4f}" if row[metric] is not None else ""
+                )
             row["hotspots_json"] = json.dumps(record["hotspots"], separators=(",", ":"))
             writer.writerow(row)
 
@@ -244,14 +300,73 @@ def evaluate_manifest(manifest_path: Path, split: str, output_dir: Path) -> dict
         hotspots = ela.get("hotspots", [])
         records.append({
             **{key: sample[key] for key in (
-                "sample_id", "split", "class_label", "variant", "layout_id",
-                "quality_transform", "manipulation",
+                "sample_id", "source_receipt_id", "split", "class_label", "variant",
+                "layout_id", "quality_transform", "manipulation",
             )},
+            "scenario": "single_export_replacement",
             "manipulation_bbox_xyxy": bbox,
             "hotspot_count": len(hotspots),
             "field_coverage": _field_coverage(bbox, hotspots) if bbox else None,
             "hotspots": hotspots,
         })
+
+    # Build a paired local-patch experiment from each edit and its matching clean source.
+    records_by_id = {record["sample_id"]: record for record in records}
+    samples_by_source: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for sample in samples:
+        samples_by_source[sample["source_receipt_id"]].append(sample)
+
+    patch_records: list[dict[str, Any]] = []
+    for source_id, source_samples in sorted(samples_by_source.items()):
+        clean_sample = next(
+            (item for item in source_samples if item["variant"] == "clean"), None
+        )
+        edited_samples = [
+            item for item in source_samples if item["class_label"] == "synthetic_edited"
+        ]
+        if edited_samples and clean_sample is None:
+            raise ValueError(f"Edited samples for {source_id} have no matching clean source")
+
+        for edited_sample in edited_samples:
+            bbox = edited_sample["manipulation_bbox_xyxy"]
+            try:
+                with Image.open(clean_sample["image_path"]) as source:
+                    base_image = ImageOps.exif_transpose(source).convert("RGB")
+                with Image.open(edited_sample["image_path"]) as source:
+                    edited_image = ImageOps.exif_transpose(source).convert("RGB")
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Could not build local-patch sample for {edited_sample['sample_id']}: {exc}"
+                ) from exc
+
+            patched_image = _build_postcompression_patch(base_image, edited_image, bbox)
+            patched_ela = _ela_analysis(patched_image, "JPEG")
+            if patched_ela is None or not patched_ela.get("available"):
+                raise RuntimeError(
+                    f"ELA was unavailable for local-patch sample {edited_sample['sample_id']}"
+                )
+
+            clean_record = records_by_id[clean_sample["sample_id"]]
+            clean_coverage = _field_coverage(bbox, clean_record["hotspots"])
+            patched_hotspots = patched_ela.get("hotspots", [])
+            patched_coverage = _field_coverage(bbox, patched_hotspots)
+            patch_records.append({
+                "scenario": "postcompression_local_patch",
+                "sample_id": edited_sample["sample_id"] + "_postcompression_patch",
+                "source_receipt_id": source_id,
+                "split": edited_sample["split"],
+                "class_label": "synthetic_edited",
+                "variant": edited_sample["variant"],
+                "layout_id": edited_sample["layout_id"],
+                "quality_transform": "jpeg_patch_q72_then_full_export_q94",
+                "manipulation": edited_sample["manipulation"],
+                "manipulation_bbox_xyxy": bbox,
+                "hotspot_count": len(patched_hotspots),
+                "field_coverage": patched_coverage,
+                "paired_clean_field_coverage": clean_coverage,
+                "coverage_gain": patched_coverage - clean_coverage,
+                "hotspots": patched_hotspots,
+            })
 
     by_variant: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_layout: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -263,6 +378,7 @@ def evaluate_manifest(manifest_path: Path, split: str, output_dir: Path) -> dict
         "benchmark": "synthetic_ela_localization",
         "split": split,
         "metrics": summarize(records),
+        "post_compression_patch": summarize_postcompression_patch(patch_records),
         "by_variant": {
             key: summarize(group) for key, group in sorted(by_variant.items())
         },
@@ -272,7 +388,7 @@ def evaluate_manifest(manifest_path: Path, split: str, output_dir: Path) -> dict
         "hotspot_method": "Existing BuktiScope ELA: 4x4 relative tiles, median + 2.5 MAD with 0.5 floor, up to three hotspots",
         "limitations": LIMITATIONS,
     }
-    _write_reports(output_dir, summary, records)
+    _write_reports(output_dir, summary, records + patch_records)
     return summary
 
 
