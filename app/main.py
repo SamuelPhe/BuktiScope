@@ -38,6 +38,34 @@ app = FastAPI(
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+
+    # Protect browser handling of responses without changing the interactive API docs.
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+
+    # The application page uses same-origin assets and data URLs for generated previews.
+    # Inline styles remain allowed for the small dynamic score-ring CSS variable;
+    # inline scripts are not allowed.
+    if request.url.path == "/":
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; base-uri 'self'; connect-src 'self'; "
+            "img-src 'self' data:; object-src 'none'; script-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+        )
+
+    # OCR text, hashes, and image metadata should not be stored by browser/proxy caches.
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+
+    return response
+
+
 @app.get("/", include_in_schema=False)
 async def home():
     return FileResponse("static/index.html")
