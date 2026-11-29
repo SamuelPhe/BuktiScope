@@ -10,18 +10,18 @@ It is an engineering diagnostic for the current visualization only. A hotspot is
 
 Generate the synthetic dataset and evaluate its held-out test split:
 
-\`\`\`bash
+```bash
 python scripts/build_synthetic_dataset.py --output data/synthetic --per-split 10 --seed 20261127
 python -m scripts.evaluate_ela --manifest data/synthetic/manifest.csv --split test --output-dir data/ela-benchmark
-\`\`\`
+```
 
 The default test split contains 180 images from ten source receipts. All variants of a source receipt remain in the same split.
 
 ## Evaluation method
 
-The benchmark calls the same \`_ela_analysis\` function used by the application. It does not introduce a second ELA algorithm or change the runtime analyzer.
+The benchmark calls the same `_ela_analysis` function used by the application. It does not introduce a second ELA algorithm or change the runtime analyzer.
 
-For edited samples, the dataset manifest includes \`manipulation_bbox_xyxy\`, a coarse rectangle around the changed field. The evaluator measures how much of that rectangle is overlapped by the up-to-three ELA hotspot tiles. The tiles are cells from the application's existing 4×4 grid; their intersections do not overlap.
+For edited samples, the dataset manifest includes `manipulation_bbox_xyxy`, a coarse rectangle around the changed field. The evaluator measures how much of that rectangle is overlapped by the up-to-three ELA hotspot tiles. The tiles are cells from the application's existing 4×4 grid; their intersections do not overlap.
 
 For unmodified samples, the evaluator reports the share that has one or more ELA hotspots. This is deliberately called a **hotspot presence rate**, not a false-positive rate: the application does not use ELA as a binary manipulation classifier, and the benchmark has no validated anomaly threshold.
 
@@ -40,14 +40,14 @@ These metrics describe coarse spatial overlap. They do not measure pixel-level s
 
 The script writes:
 
-- \`summary.json\`: aggregate metrics and breakdowns by variant and fictional layout.
-- \`samples.csv\`: synthetic sample IDs, class labels, field boxes, hotspot counts, overlap coverage, and hotspot coordinates.
+- `summary.json`: aggregate metrics and breakdowns by variant and fictional layout.
+- `samples.csv`: synthetic sample IDs, class labels, field boxes, hotspot counts, overlap coverage, and hotspot coordinates.
 
-The benchmark does not write image bytes, OCR text, recipient names, or customer evidence to the report. It accepts only manifest rows marked \`synthetic_only=true\`, validates class labels and edited-field boxes, and rejects image paths that escape the dataset directory.
+The benchmark does not write image bytes, OCR text, recipient names, or customer evidence to the report. It accepts only manifest rows marked `synthetic_only=true`, validates class labels and edited-field boxes, and rejects image paths that escape the dataset directory.
 
 ## GitHub Actions
 
-The **Benchmark synthetic ELA** workflow runs when the ELA implementation, dataset generator, evaluator, or workflow changes on \`main\`. It can also be run manually with a selected dataset split, source count, and deterministic seed. The report artifact is retained for 14 days.
+The **Benchmark synthetic ELA** workflow runs when the ELA implementation, dataset generator, evaluator, or workflow changes on `main`. It can also be run manually with a selected dataset split, source count, and deterministic seed. The report artifact is retained for 14 days.
 
 ## Interpretation limits
 
