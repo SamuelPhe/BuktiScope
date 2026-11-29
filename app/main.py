@@ -52,7 +52,7 @@ async def add_security_headers(request: Request, call_next):
     # The application page uses same-origin assets and data URLs for generated previews.
     # Inline styles remain allowed for the small dynamic score-ring CSS variable;
     # inline scripts are not allowed.
-    if request.url.path == "/":
+    if request.url.path in {"/", "/static/index.html"}:
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'self'; connect-src 'self'; "
             "img-src 'self' data:; object-src 'none'; script-src 'self'; "
