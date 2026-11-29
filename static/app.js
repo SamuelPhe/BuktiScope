@@ -164,7 +164,7 @@ function renderResult(data) {
   const ocrAnnotation = document.querySelector('#ocr-annotation');
   const ocrOverlay = data.ocr.overlay_data_url;
   const safeOcrOverlay = typeof ocrOverlay === 'string' &&
-    /^data:image\\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(ocrOverlay)
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(ocrOverlay)
     ? ocrOverlay
     : null;
   if (safeOcrOverlay) {
