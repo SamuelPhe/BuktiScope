@@ -53,7 +53,17 @@ The default held-out test run (seed `20261127`, ten source receipts per split) e
 
 This is a baseline for the dataset's current edit-generation pipeline, not a general conclusion about ELA. The current generator applies the field replacement to the in-memory receipt image, then saves the complete edited image as JPEG at quality 94. The changed field and the surrounding image therefore receive the same final JPEG encoding pass. This does not model a local patch inserted into an already-compressed JPEG, where the edited region can carry a different compression history.
 
-The result shows that the current ELA configuration does not localize these simple pre-encoding field replacements. An additional quality-72 local-patch run also produced no hotspot overlap on the 30 paired edited samples. The benchmark now compares both quality 72 and a severe quality-35 patch so the strength of a local compression mismatch can be studied. Do not change the risk score based on this synthetic baseline.
+The result shows that the thresholded hotspot overlay does not localize these pre-encoding field replacements. The benchmark therefore also compares the three highest-scoring tiles **before threshold filtering**:
+
+| Scenario | Top-three tiles overlap the edited field | Mean field coverage |
+|---|---:|---:|
+| Original pre-encoding edit | 20 / 30 (66.67%) | 15.76% |
+| Post-compression patch, quality 72 | 22 / 30 (73.33%) | 17.59% |
+| Post-compression patch, quality 35 | 22 / 30 (73.33%) | 17.59% |
+
+The paired clean controls are important: for both patch qualities, the same target field overlaps the top-three tiles on 19 / 30 untouched clean images (63.33%), with mean coverage 15.56%. Patching increases mean coverage by only 2.03 percentage points, and just 3 / 30 samples show any positive coverage gain. The quality-72 and quality-35 stress variants produce the same aggregate results at this 4×4 tile scale.
+
+This suggests the unthresholded ranking often highlights the receipt's normal field/layout structure rather than isolating the local edit. The production threshold then suppresses all edited-field hotspot overlaps in these samples. Neither the raw top-three ranking nor the thresholded overlay currently demonstrates useful discrimination between edited and clean receipts in this controlled test. These are limited synthetic findings, not a universal verdict on ELA. Do not change the risk score based on this benchmark.
 
 ## Output and privacy
 
