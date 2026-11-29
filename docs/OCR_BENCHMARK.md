@@ -43,19 +43,21 @@ The API reports the selected method as `ocr_strategy` (`transfer_label_roi_psm6`
 - **Transfer-labeled candidate precision:** matching target candidates divided by all candidates associated with an explicit transfer label. Both metrics are lexical checks, not semantic verification of the transaction.
 - **Mean OCR confidence:** average Tesseract confidence when the engine returned a numeric value. This is not a calibrated probability of correctness.
 
-The report includes aggregate metrics, per-variant and per-layout breakdowns, breakdowns by amount format and typography profile, and all nine layout/typography cross-groups in each default split. Each grouped section also reports how often each OCR strategy was used. The manifest's `visible_amount_idr` is the transfer-amount target because the benchmark asks what OCR can read in the image as it exists, including deliberately edited variants. The dense-context fixture deliberately includes admin-fee and total-debit values. Same-line amount-role labels help separate them, but depend on OCR correctly reading the nearby words and are not a universal template parser or proof of transaction semantics.
+- **Transaction amount consistency:** checks `transfer_labeled + fee_labeled = debit_total_labeled` only when OCR confidence is at least 40 and exactly one explicitly labelled candidate is available for each of the three roles. The benchmark reports how many samples were checked, how many matched or differed, the match rate among checked samples, and separate counts for ambiguous, incomplete, or low-confidence samples. Missing or duplicate roles are not treated as an arithmetic mismatch. This is a narrow arithmetic check, not a universal rule for every bank or proof that a transaction settled.
+
+The report includes aggregate metrics, per-variant and per-layout breakdowns, breakdowns by amount format and typography profile, and all nine layout/typography cross-groups in each default split. Each grouped section also reports how often each OCR strategy was used. The manifest's `visible_amount_idr` is the transfer-amount target because the benchmark asks what OCR can read in the image as it exists, including deliberately edited variants. The dense-context fixture deliberately includes admin-fee and total-debit values. Same-line amount-role labels help separate them, but depend on OCR correctly reading the nearby words and are not a universal template parser or proof of transaction semantics. The transaction-consistency metric is only evaluated on samples where all three roles can be read unambiguously; it does not raise the application's risk score.
 
 ## Output and privacy
 
 The script writes:
-- `summary.json`: engine details, exact-match/coverage/candidate-precision and role-label metrics, per-variant, per-layout, per-format, per-typography and layout/typography cross-group metrics, with OCR strategy counts for each group.
-- `samples.csv`: sample identifier, layout, amount format, typography profile, variant, expected visible amount, extracted candidates, candidate role counts, transfer-labeled candidate values, match flags, selected OCR strategy, and OCR confidence.
+- `summary.json`: engine details, exact-match/coverage/candidate-precision, role-label and transaction-consistency metrics, per-variant, per-layout, per-format, per-typography and layout/typography cross-group metrics, with OCR strategy counts for each group.
+- `samples.csv`: sample identifier, layout, amount format, typography profile, variant, expected visible amount, extracted candidates, candidate role counts, transfer-labeled candidate values, arithmetic-check status and values, match flags, selected OCR strategy, and OCR confidence.
 
 Raw OCR text and image bytes are not copied into the report. The script accepts only manifest rows explicitly marked `synthetic_only=true`, validates the selected split, and prevents image paths from escaping the dataset directory.
 
 ## GitHub Actions
 
-The **Benchmark synthetic OCR** workflow runs when relevant benchmark code is pushed to `main`, or manually from the Actions tab. It regenerates synthetic fixtures, installs Tesseract with Indonesian and English language data, evaluates the selected split (default `test`), and uploads a report artifact retained for 14 days.
+The **Benchmark synthetic OCR** workflow runs on relevant pull requests and pushes to `main`, or manually from the Actions tab. It regenerates synthetic fixtures, installs Tesseract with Indonesian and English language data, evaluates the selected split (default `test`), and uploads a report artifact retained for 14 days.
 
 ## Interpretation limits
 
