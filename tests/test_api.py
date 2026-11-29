@@ -71,3 +71,19 @@ def test_invalid_amount_header_is_rejected():
             headers={"Content-Type": "image/png", "X-Expected-Amount": "-1"},
         )
     assert response.status_code == 400
+
+
+
+def test_oversized_amount_header_is_rejected_without_server_error():
+    # Python limits very long decimal-to-integer conversions; reject the value
+    # before calling int() so the API returns a client error instead of HTTP 500.
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post(
+            "/api/analyze",
+            content=make_png(),
+            headers={
+                "Content-Type": "image/png",
+                "X-Expected-Amount": "9" * 4301,
+            },
+        )
+    assert response.status_code == 400

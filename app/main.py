@@ -79,9 +79,18 @@ async def analyze_receipt(request: Request):
     expected_amount = None
     amount_header = request.headers.get("x-expected-amount")
     if amount_header:
-        if not amount_header.isdigit() or not (1 <= int(amount_header) <= 10_000_000_000):
+        # Keep untrusted numeric input bounded before int() conversion. Only
+        # ASCII decimal digits are accepted for a Rupiah amount header.
+        if (
+            not amount_header.isascii()
+            or not amount_header.isdecimal()
+            or len(amount_header) > 11
+        ):
             raise HTTPException(status_code=400, detail="X-Expected-Amount harus berupa nominal Rupiah yang valid.")
+
         expected_amount = int(amount_header)
+        if not 1 <= expected_amount <= 10_000_000_000:
+            raise HTTPException(status_code=400, detail="X-Expected-Amount harus berupa nominal Rupiah yang valid.")
 
     expected_recipient = unquote(request.headers.get("x-expected-recipient", "")).strip() or None
     if expected_recipient and len(expected_recipient) > 100:
