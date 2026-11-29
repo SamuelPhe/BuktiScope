@@ -36,6 +36,22 @@ For unmodified samples, the evaluator reports the share that has one or more ELA
 
 These metrics describe coarse spatial overlap. They do not measure pixel-level segmentation, semantic understanding, precision/recall for fraud, or real-world detection performance.
 
+## First baseline result (29 November 2026)
+
+The default held-out test run (seed `20261127`, ten source receipts per split) evaluated 180 images:
+
+| Metric | Result |
+|---|---:|
+| Edited samples with any hotspot overlap | 0 / 30 (0%) |
+| Edited-field mean coverage | 0% |
+| Unmodified controls with at least one hotspot | 50 / 150 (33.33%) |
+| Mean hotspot count, edited samples | 0.53 |
+| Mean hotspot count, unmodified controls | 0.34 |
+
+This is a baseline for the dataset's current edit-generation pipeline, not a general conclusion about ELA. The current generator applies the field replacement to the in-memory receipt image, then saves the complete edited image as JPEG at quality 94. The changed field and the surrounding image therefore receive the same final JPEG encoding pass. This does not model a local patch inserted into an already-compressed JPEG, where the edited region can carry a different compression history.
+
+The result shows that the current ELA configuration does not localize these simple pre-encoding field replacements. Before deciding to remove or tune ELA, add a separate controlled fixture for post-compression local edits and compare it against benign re-exports. Do not change the risk score based on this synthetic baseline.
+
 ## Output and privacy
 
 The script writes:
