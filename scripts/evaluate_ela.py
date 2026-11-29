@@ -151,6 +151,15 @@ def _field_coverage(
     return min(1.0, covered_area / field_area)
 
 
+def _top_tiles(tile_scores: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the three highest-scoring tiles without applying the app threshold."""
+    return sorted(
+        tile_scores,
+        key=lambda item: (float(item["mean_difference"]), float(item["p95_difference"])),
+        reverse=True,
+    )[:3]
+
+
 def _build_postcompression_patch(
     base: Image.Image,
     edited: Image.Image,
@@ -190,7 +199,9 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     unmodified = [item for item in records if item["class_label"] == "synthetic_unmodified"]
 
     coverage = [float(item["field_coverage"]) for item in edited]
+    raw_top3 = [float(item["top3_field_coverage"]) for item in edited]
     localized = sum(value > 0 for value in coverage)
+    raw_top3_localized = sum(value > 0 for value in raw_top3)
     return {
         "sample_count": len(records),
         "edited": {
@@ -202,6 +213,11 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
                 sum(value >= 0.10 for value in coverage), len(edited)
             ),
             "mean_field_coverage": round(sum(coverage) / len(coverage), 4) if coverage else None,
+            "unthresholded_top3_samples_with_overlap": raw_top3_localized,
+            "unthresholded_top3_field_overlap_rate": _rate(raw_top3_localized, len(raw_top3)),
+            "unthresholded_top3_mean_field_coverage": (
+                round(sum(raw_top3) / len(raw_top3), 4) if raw_top3 else None
+            ),
             "mean_hotspot_count": (
                 round(sum(int(item["hotspot_count"]) for item in edited) / len(edited), 2)
                 if edited else None
@@ -226,6 +242,9 @@ def summarize_postcompression_patch(records: list[dict[str, Any]]) -> dict[str, 
     patched = [float(item["field_coverage"]) for item in records]
     clean = [float(item["paired_clean_field_coverage"]) for item in records]
     gains = [after - before for after, before in zip(patched, clean)]
+    patched_top3 = [float(item["top3_field_coverage"]) for item in records]
+    clean_top3 = [float(item["paired_clean_top3_field_coverage"]) for item in records]
+    top3_gains = [after - before for after, before in zip(patched_top3, clean_top3)]
     return {
         "sample_count": len(records),
         "patched_samples_with_hotspot_overlap": sum(value > 0 for value in patched),
@@ -246,6 +265,24 @@ def summarize_postcompression_patch(records: list[dict[str, Any]]) -> dict[str, 
             round(sum(gains) / len(gains), 4) if gains else None
         ),
         "samples_with_positive_coverage_gain": sum(value > 0 for value in gains),
+        "unthresholded_top3_field_overlap_rate": _rate(
+            sum(value > 0 for value in patched_top3), len(patched_top3)
+        ),
+        "unthresholded_top3_mean_field_coverage": (
+            round(sum(patched_top3) / len(patched_top3), 4) if patched_top3 else None
+        ),
+        "paired_clean_unthresholded_top3_field_overlap_rate": _rate(
+            sum(value > 0 for value in clean_top3), len(clean_top3)
+        ),
+        "paired_clean_unthresholded_top3_mean_field_coverage": (
+            round(sum(clean_top3) / len(clean_top3), 4) if clean_top3 else None
+        ),
+        "unthresholded_top3_mean_coverage_gain": (
+            round(sum(top3_gains) / len(top3_gains), 4) if top3_gains else None
+        ),
+        "samples_with_positive_unthresholded_top3_gain": sum(
+            value > 0 for value in top3_gains
+        ),
     }
 
 
@@ -259,8 +296,9 @@ def _write_reports(output_dir: Path, summary: dict[str, Any], records: list[dict
         "scenario", "sample_id", "source_receipt_id", "split", "class_label",
         "variant", "layout_id", "quality_transform", "manipulation",
         "manipulation_bbox_xyxy", "patch_quality", "hotspot_count",
-        "field_coverage", "paired_clean_field_coverage", "coverage_gain",
-        "hotspots_json",
+        "field_coverage", "top3_field_coverage",
+        "paired_clean_field_coverage", "coverage_gain",
+        "paired_clean_top3_field_coverage", "top3_coverage_gain", "hotspots_json",
     )
     with (output_dir / "samples.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
@@ -271,7 +309,11 @@ def _write_reports(output_dir: Path, summary: dict[str, Any], records: list[dict
                 json.dumps(row["manipulation_bbox_xyxy"])
                 if row["manipulation_bbox_xyxy"] is not None else ""
             )
-            for metric in ("field_coverage", "paired_clean_field_coverage", "coverage_gain"):
+            for metric in (
+                "field_coverage", "top3_field_coverage",
+                "paired_clean_field_coverage", "coverage_gain",
+                "paired_clean_top3_field_coverage", "top3_coverage_gain",
+            ):
                 row[metric] = (
                     f"{float(row[metric]):.4f}" if row[metric] is not None else ""
                 )
@@ -300,8 +342,8 @@ def evaluate_manifest(manifest_path: Path, split: str, output_dir: Path) -> dict
         if bbox and (bbox[2] > image.width or bbox[3] > image.height):
             raise ValueError(f"Sample {sample['sample_id']} has a manipulation box outside the image")
 
-        ela = _ela_analysis(image, image_format)
-        if ela is None or not ela.get("available"):
+        ela = _ela_analysis(image, image_format, include_tile_scores=True)
+        if ela is None or not ela.get("available") or "tile_scores" not in ela:
             raise RuntimeError(f"ELA was unavailable for sample {sample['sample_id']}")
         hotspots = ela.get("hotspots", [])
         records.append({
@@ -313,6 +355,10 @@ def evaluate_manifest(manifest_path: Path, split: str, output_dir: Path) -> dict
             "manipulation_bbox_xyxy": bbox,
             "hotspot_count": len(hotspots),
             "field_coverage": _field_coverage(bbox, hotspots) if bbox else None,
+            "top3_field_coverage": (
+                _field_coverage(bbox, _top_tiles(ela["tile_scores"])) if bbox else None
+            ),
+            "tile_scores": ela["tile_scores"],
             "hotspots": hotspots,
         })
 
@@ -347,19 +393,31 @@ def evaluate_manifest(manifest_path: Path, split: str, output_dir: Path) -> dict
 
             clean_record = records_by_id[clean_sample["sample_id"]]
             clean_coverage = _field_coverage(bbox, clean_record["hotspots"])
+            clean_top3_coverage = _field_coverage(
+                bbox, _top_tiles(clean_record["tile_scores"])
+            )
             # Compare a moderate and a deliberately severe local JPEG compression pass.
             for patch_quality in (72, 35):
                 patched_image = _build_postcompression_patch(
                     base_image, edited_image, bbox, patch_quality
                 )
-                patched_ela = _ela_analysis(patched_image, "JPEG")
-                if patched_ela is None or not patched_ela.get("available"):
+                patched_ela = _ela_analysis(
+                    patched_image, "JPEG", include_tile_scores=True
+                )
+                if (
+                    patched_ela is None
+                    or not patched_ela.get("available")
+                    or "tile_scores" not in patched_ela
+                ):
                     raise RuntimeError(
                         f"ELA was unavailable for local-patch sample {edited_sample['sample_id']}"
                     )
 
                 patched_hotspots = patched_ela.get("hotspots", [])
                 patched_coverage = _field_coverage(bbox, patched_hotspots)
+                patched_top3_coverage = _field_coverage(
+                    bbox, _top_tiles(patched_ela["tile_scores"])
+                )
                 patch_records.append({
                     "scenario": "postcompression_local_patch",
                     "sample_id": (
@@ -378,8 +436,11 @@ def evaluate_manifest(manifest_path: Path, split: str, output_dir: Path) -> dict
                     "manipulation_bbox_xyxy": bbox,
                     "hotspot_count": len(patched_hotspots),
                     "field_coverage": patched_coverage,
+                    "top3_field_coverage": patched_top3_coverage,
                     "paired_clean_field_coverage": clean_coverage,
                     "coverage_gain": patched_coverage - clean_coverage,
+                    "paired_clean_top3_field_coverage": clean_top3_coverage,
+                    "top3_coverage_gain": patched_top3_coverage - clean_top3_coverage,
                     "hotspots": patched_hotspots,
                 })
 
