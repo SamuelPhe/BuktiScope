@@ -5,6 +5,7 @@ import io
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+import pytest
 from PIL import Image
 
 from app.main import analyze_receipt, app, analyzer
