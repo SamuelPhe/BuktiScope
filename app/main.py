@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from functools import partial
 from urllib.parse import unquote
 
+import anyio
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -10,13 +12,19 @@ from fastapi.staticfiles import StaticFiles
 from .analyzer import MAX_UPLOAD_BYTES, AnalysisError, Analyzer
 
 analyzer = Analyzer.create()
+MAX_CONCURRENT_ANALYSES = 2
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
-    yield
-    analyzer.seen_hashes.clear()
-    analyzer.seen_phashes.clear()
+async def lifespan(application: FastAPI):
+    # Batasi seluruh alur upload dan analisis agar buffer gambar tidak menumpuk
+    # tanpa batas ketika beberapa pengguna mengirim bukti secara bersamaan.
+    application.state.analysis_limiter = anyio.CapacityLimiter(MAX_CONCURRENT_ANALYSES)
+    try:
+        yield
+    finally:
+        analyzer.seen_hashes.clear()
+        analyzer.seen_phashes.clear()
 
 
 app = FastAPI(
@@ -44,7 +52,8 @@ async def health():
     description=(
         "Send raw JPG, PNG, or WEBP bytes as the request body. Optional headers: "
         "X-File-Name, X-Expected-Amount, and URL-encoded X-Expected-Recipient. "
-        "The image body is streamed with a 10 MB limit and is not written to an upload file."
+        "The image body is streamed with a 10 MB limit and is not written to an upload file. "
+        "At most two analysis requests are processed concurrently per application process."
     ),
     openapi_extra={
         "parameters": [
@@ -62,25 +71,34 @@ async def health():
     },
 )
 async def analyze_receipt(request: Request):
+    # Validasi dan pembacaan body berada di bawah limiter yang sama. Dengan
+    # begitu, paling banyak dua upload besar/analisis berjalan bersamaan.
+    async with request.app.state.analysis_limiter:
+        return await _analyze_receipt_request(request)
+
+
+async def _analyze_receipt_request(request: Request):
+    # Periksa Content-Length tanpa int() pada string tak tepercaya yang sangat panjang.
     content_length = request.headers.get("content-length")
     if content_length:
-        try:
-            if int(content_length) > MAX_UPLOAD_BYTES:
-                raise HTTPException(status_code=413, detail="Ukuran file melewati batas 10 MB.")
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Content-Length tidak valid.") from exc
-
-    raw = bytearray()
-    async for chunk in request.stream():
-        if len(raw) + len(chunk) > MAX_UPLOAD_BYTES:
+        if not content_length.isascii() or not content_length.isdecimal():
+            raise HTTPException(status_code=400, detail="Content-Length tidak valid.")
+        normalized_length = content_length.lstrip("0") or "0"
+        maximum_length = str(MAX_UPLOAD_BYTES)
+        if (
+            len(normalized_length) > len(maximum_length)
+            or (
+                len(normalized_length) == len(maximum_length)
+                and normalized_length > maximum_length
+            )
+        ):
             raise HTTPException(status_code=413, detail="Ukuran file melewati batas 10 MB.")
-        raw.extend(chunk)
 
+    # Validasi header sebelum membaca body agar input yang salah tidak membuang
+    # bandwidth, memori, atau waktu untuk mengunggah gambar.
     expected_amount = None
     amount_header = request.headers.get("x-expected-amount")
     if amount_header:
-        # Keep untrusted numeric input bounded before int() conversion. Only
-        # ASCII decimal digits are accepted for a Rupiah amount header.
         if (
             not amount_header.isascii()
             or not amount_header.isdecimal()
@@ -96,13 +114,23 @@ async def analyze_receipt(request: Request):
     if expected_recipient and len(expected_recipient) > 100:
         raise HTTPException(status_code=400, detail="Nama penerima maksimal 100 karakter.")
 
+    filename = unquote(request.headers.get("x-file-name", "upload"))
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Ukuran file melewati batas 10 MB.")
+        raw.extend(chunk)
+
     try:
-        result = analyzer.analyze(
+        # Pillow, NumPy, dan OCR adalah pekerjaan sinkron yang cukup berat.
+        # Pindahkan ke thread agar event loop tetap bisa melayani request lain.
+        analysis = partial(
+            analyzer.analyze,
             raw=bytes(raw),
-            filename=unquote(request.headers.get("x-file-name", "upload")),
+            filename=filename,
             expected_amount=expected_amount,
             expected_recipient=expected_recipient,
         )
-        return result
+        return await anyio.to_thread.run_sync(analysis)
     except AnalysisError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
