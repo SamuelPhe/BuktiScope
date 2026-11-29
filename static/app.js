@@ -126,7 +126,10 @@ function renderAmountConsistency(consistency) {
     return;
   }
 
-  if (consistency.status === 'ambiguous') {
+  if (consistency.status === 'ocr_unavailable') {
+    title.textContent = 'OCR belum tersedia';
+    note.textContent = 'Pasang Tesseract OCR agar label dan nominal dapat dibaca.';
+  } else if (consistency.status === 'ambiguous') {
     title.textContent = 'Kandidat nominal lebih dari satu';
     note.textContent = 'Tidak dihitung otomatis karena ada beberapa kandidat untuk: ' +
       formatRoles(consistency.ambiguous_roles || []) + '.';
