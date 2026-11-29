@@ -155,6 +155,7 @@ def _build_postcompression_patch(
     base: Image.Image,
     edited: Image.Image,
     bbox: tuple[int, int, int, int],
+    patch_quality: int = 72,
 ) -> Image.Image:
     """Paste a separately JPEG-compressed field into a JPEG base, then export again."""
     x0, y0, x1, y1 = bbox
@@ -165,7 +166,7 @@ def _build_postcompression_patch(
 
     # The patch gets its own JPEG compression pass before being placed on the base image.
     patch_buffer = io.BytesIO()
-    edited.crop(bbox).save(patch_buffer, format="JPEG", quality=72)
+    edited.crop(bbox).save(patch_buffer, format="JPEG", quality=patch_quality)
     patch_buffer.seek(0)
     with Image.open(patch_buffer) as compressed_patch:
         composite = base.copy()
@@ -257,8 +258,9 @@ def _write_reports(output_dir: Path, summary: dict[str, Any], records: list[dict
     fields = (
         "scenario", "sample_id", "source_receipt_id", "split", "class_label",
         "variant", "layout_id", "quality_transform", "manipulation",
-        "manipulation_bbox_xyxy", "hotspot_count", "field_coverage",
-        "paired_clean_field_coverage", "coverage_gain", "hotspots_json",
+        "manipulation_bbox_xyxy", "patch_quality", "hotspot_count",
+        "field_coverage", "paired_clean_field_coverage", "coverage_gain",
+        "hotspots_json",
     )
     with (output_dir / "samples.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
@@ -343,34 +345,43 @@ def evaluate_manifest(manifest_path: Path, split: str, output_dir: Path) -> dict
                     f"Could not build local-patch sample for {edited_sample['sample_id']}: {exc}"
                 ) from exc
 
-            patched_image = _build_postcompression_patch(base_image, edited_image, bbox)
-            patched_ela = _ela_analysis(patched_image, "JPEG")
-            if patched_ela is None or not patched_ela.get("available"):
-                raise RuntimeError(
-                    f"ELA was unavailable for local-patch sample {edited_sample['sample_id']}"
-                )
-
             clean_record = records_by_id[clean_sample["sample_id"]]
             clean_coverage = _field_coverage(bbox, clean_record["hotspots"])
-            patched_hotspots = patched_ela.get("hotspots", [])
-            patched_coverage = _field_coverage(bbox, patched_hotspots)
-            patch_records.append({
-                "scenario": "postcompression_local_patch",
-                "sample_id": edited_sample["sample_id"] + "_postcompression_patch",
-                "source_receipt_id": source_id,
-                "split": edited_sample["split"],
-                "class_label": "synthetic_edited",
-                "variant": edited_sample["variant"],
-                "layout_id": edited_sample["layout_id"],
-                "quality_transform": "jpeg_patch_q72_then_full_export_q94",
-                "manipulation": edited_sample["manipulation"],
-                "manipulation_bbox_xyxy": bbox,
-                "hotspot_count": len(patched_hotspots),
-                "field_coverage": patched_coverage,
-                "paired_clean_field_coverage": clean_coverage,
-                "coverage_gain": patched_coverage - clean_coverage,
-                "hotspots": patched_hotspots,
-            })
+            # Compare a moderate and a deliberately severe local JPEG compression pass.
+            for patch_quality in (72, 35):
+                patched_image = _build_postcompression_patch(
+                    base_image, edited_image, bbox, patch_quality
+                )
+                patched_ela = _ela_analysis(patched_image, "JPEG")
+                if patched_ela is None or not patched_ela.get("available"):
+                    raise RuntimeError(
+                        f"ELA was unavailable for local-patch sample {edited_sample['sample_id']}"
+                    )
+
+                patched_hotspots = patched_ela.get("hotspots", [])
+                patched_coverage = _field_coverage(bbox, patched_hotspots)
+                patch_records.append({
+                    "scenario": "postcompression_local_patch",
+                    "sample_id": (
+                        edited_sample["sample_id"] + f"_postcompression_q{patch_quality}"
+                    ),
+                    "source_receipt_id": source_id,
+                    "split": edited_sample["split"],
+                    "class_label": "synthetic_edited",
+                    "variant": edited_sample["variant"],
+                    "layout_id": edited_sample["layout_id"],
+                    "quality_transform": (
+                        f"jpeg_patch_q{patch_quality}_then_full_export_q94"
+                    ),
+                    "patch_quality": patch_quality,
+                    "manipulation": edited_sample["manipulation"],
+                    "manipulation_bbox_xyxy": bbox,
+                    "hotspot_count": len(patched_hotspots),
+                    "field_coverage": patched_coverage,
+                    "paired_clean_field_coverage": clean_coverage,
+                    "coverage_gain": patched_coverage - clean_coverage,
+                    "hotspots": patched_hotspots,
+                })
 
     by_variant: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_layout: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -382,7 +393,16 @@ def evaluate_manifest(manifest_path: Path, split: str, output_dir: Path) -> dict
         "benchmark": "synthetic_ela_localization",
         "split": split,
         "metrics": summarize(records),
-        "post_compression_patch": summarize_postcompression_patch(patch_records),
+        "post_compression_patch": {
+            "sample_count": len(patch_records),
+            "by_patch_quality": {
+                str(quality): summarize_postcompression_patch([
+                    item for item in patch_records
+                    if item["patch_quality"] == quality
+                ])
+                for quality in (72, 35)
+            },
+        },
         "by_variant": {
             key: summarize(group) for key, group in sorted(by_variant.items())
         },
