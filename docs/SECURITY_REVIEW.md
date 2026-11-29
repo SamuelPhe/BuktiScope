@@ -1,7 +1,7 @@
 # BuktiScope Security & Privacy Review
 
 **Review date:** 2026-11-29  
-**Scope:** Static source-code review of the local MVP. This is not a penetration test, formal security assessment, or deployment approval.
+**Scope:** Static source-code review of the local MVP, supplemented by automated dependency auditing in CI. This is not a penetration test, formal security assessment, or deployment approval.
 
 ## Reviewed areas
 
@@ -32,14 +32,14 @@ The current application is intended for trusted local use. It must not be expose
 1. **No authentication or user isolation.** The API does not identify callers. The module-level analyzer shares duplicate history between requests in the same process. A caller could therefore observe a duplicate/near-duplicate signal caused by another caller's upload.
 2. **No per-client rate limiting or global concurrency policy.** The application now validates relevant headers before reading the body, limits active upload/analysis requests to two per process, and runs image/OCR work in a worker thread. This keeps heavy work off the event loop and bounds concurrent in-process buffers, but it does not impose per-client quotas, coordinate limits across multiple worker processes, or cap total request duration.
 3. **No deployment privacy guarantee.** Reverse proxies, hosts, process managers, browser extensions, and operating systems may retain request metadata or other state independently of this code.
-4. **No formal deployment security assessment.** This review did not run a penetration test, dynamic fuzzing campaign, dependency vulnerability audit, TLS/proxy review, or multi-user isolation test.
+4. **No formal deployment security assessment.** This review did not run a penetration test, dynamic fuzzing campaign, TLS/proxy review, or multi-user isolation test. Dependency advisories are now checked in CI with `pip-audit`; the latest run reported no known vulnerabilities for the resolved dependency set, which is not a guarantee against unknown or future issues.
 
 ## Required before any public or multi-user deployment
 
 - Add authentication and isolate analysis state by authenticated user or request/session; alternatively, disable cross-request duplicate tracking.
 - Add per-client request rate limits and body/header limits at the reverse proxy; retain and load-test the in-process concurrency limit or move heavy processing to a separately bounded worker service.
 - Serve only over HTTPS behind a reviewed reverse proxy; define access-log, error-log, and retention rules that do not collect receipt contents or OCR text.
-- Review security headers, CORS policy, secrets/configuration, dependency vulnerability reports, and host-level temporary storage.
+- Review TLS/proxy policy, CORS expectations (no permissive CORS middleware is configured), secrets/configuration, ongoing dependency-audit reports, and host-level temporary storage. Browser security headers are now applied by the application.
 - Perform abuse testing with malformed images, decompression-bomb cases, repeated large requests, long OCR workloads, and concurrent clients.
 - Verify that privacy notices accurately describe all infrastructure outside the application.
 

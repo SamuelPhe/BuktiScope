@@ -25,7 +25,7 @@ This project does not claim to be the first tool of its kind. Its intended contr
 - Identifies byte-identical images already analyzed during the current process using SHA-256, and can flag visually similar exports using a perceptual hash (pHash). Similarity is informational and does not add risk points. It does not retain image contents.
 - Displays an ELA heatmap for JPEG files with up to three relative high-difference tiles as a navigation aid. The hotspot overlay does not add points to the risk score and does not identify tampered regions with certainty.
 - Shows a transparent, rule-based risk score and a reason for each scored signal.
-- Processes request image bytes in memory; it does not save uploaded evidence to an upload directory or database.
+- Processes request image bytes in memory; it does not save uploaded evidence to an upload directory or database. Synchronous image/OCR work runs in a worker thread, with at most two active upload/analysis requests per application process.
 
 ## Not included yet
 
@@ -159,8 +159,11 @@ The request body is streamed with a 10 MB limit to avoid multipart temporary-fil
 ## Privacy and safe use
 
 - Uploaded images and OCR text are not stored by the application.
-- The SHA-256 digest is kept in a bounded in-memory set for duplicate checks and cleared when the app stops.
-- Run this on a trusted machine. Do not expose the development server to a public network without authentication, rate limiting, deployment hardening, and a privacy review.
+- The SHA-256 digest and 64-bit perceptual hash are held in bounded, lock-protected in-memory collections for duplicate checks and cleared when the app stops. These checks are shared across requests handled by the same process.
+- The Windows launcher explicitly binds to `127.0.0.1`; the documented Uvicorn commands use the loopback default. Keep this local-only binding and do not use `--host 0.0.0.0` for the current MVP.
+- The app limits concurrent upload/analysis work to two requests per process, but it does not implement authentication, per-client rate limits, or per-user duplicate-history isolation.
+- Do not expose the development server to a public network without authentication, user isolation, per-client rate limiting, deployment hardening, and a privacy review.
+- API responses use `Cache-Control: no-store`; app pages set CSP and additional browser security headers.
 - Do not upload unredacted customer evidence to public issues, pull requests, test fixtures, or public datasets.
 - Synthetic data is preferred for contributions and automated tests.
 
@@ -180,6 +183,7 @@ The request body is streamed with a 10 MB limit to avoid multipart temporary-fil
 - [x] Exact and perceptual near-duplicate screening within the current process session.
 - [x] Relative JPEG ELA hotspot regions for human review (informational only).
 - [x] Order amount/recipient text comparison.
+- [x] Informational arithmetic consistency check for explicitly labelled transfer amount, fee, and debit total.
 - [x] Explainable scoring, API, tests, and synthetic example generator.
 - [x] Reproducible synthetic dataset builder with grouped train/validation/test splits and field-level edit labels.
 - [ ] Curated, consented, de-identified real-world evaluation dataset with documented provenance.
