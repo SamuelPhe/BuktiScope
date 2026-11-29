@@ -20,15 +20,15 @@ def test_synthetic_dataset_builder_creates_grouped_splits(tmp_path):
     output = tmp_path / "synthetic-data"
     summary = build_dataset(output, per_split=1, seed=7)
 
-    assert summary["sample_count"] == 54
+    assert summary["sample_count"] == 57
     assert summary["source_receipts"] == 3
-    assert summary["split_counts"] == {"train": 18, "validation": 18, "test": 18}
-    assert summary["class_counts"] == {"synthetic_unmodified": 45, "synthetic_edited": 9}
+    assert summary["split_counts"] == {"train": 19, "validation": 19, "test": 19}
+    assert summary["class_counts"] == {"synthetic_unmodified": 48, "synthetic_edited": 9}
     assert summary["synthetic_only"] is True
 
     with (output / "manifest.csv").open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
-    assert len(rows) == 54
+    assert len(rows) == 57
 
     source_splits = {}
     source_variants = {}
@@ -66,10 +66,10 @@ def test_synthetic_dataset_builder_creates_grouped_splits(tmp_path):
 
     assert all(len(splits) == 1 for splits in source_splits.values())
     assert len(source_splits) == 3
-    assert all(len(variants) == 18 for variants in source_variants.values())
+    assert all(len(variants) == 19 for variants in source_variants.values())
     assert all(len(layouts) == 1 for layouts in source_layouts.values())
-    assert summary["variants_per_source_receipt"] == 18
-    assert summary["layout_counts"] == {layout: 18 for layout in LAYOUTS}
+    assert summary["variants_per_source_receipt"] == 19
+    assert summary["layout_counts"] == {layout: 19 for layout in LAYOUTS}
     assert sum(summary["layout_counts_by_split"]["train"].values()) == 18
     assert sum(summary["layout_counts_by_split"]["validation"].values()) == 18
     assert sum(summary["layout_counts_by_split"]["test"].values()) == 18
@@ -90,6 +90,7 @@ def test_synthetic_dataset_builder_creates_grouped_splits(tmp_path):
         "amount_small_font",
         "amount_low_contrast",
         "dense_amount_context",
+        "dense_amount_context_mismatch",
     }
     assert expected_quality_variants.issubset({row["variant"] for row in rows})
     assert summary["variant_counts"]["clean"] == 3
@@ -97,6 +98,7 @@ def test_synthetic_dataset_builder_creates_grouped_splits(tmp_path):
     assert summary["variant_counts"]["amount_small_font"] == 3
     assert summary["variant_counts"]["amount_low_contrast"] == 3
     assert summary["variant_counts"]["dense_amount_context"] == 3
+    assert summary["variant_counts"]["dense_amount_context_mismatch"] == 3
     for row in rows:
         parameters = json.loads(row["transform_parameters_json"])
         assert isinstance(parameters, dict)
@@ -139,10 +141,15 @@ def test_synthetic_dataset_builder_creates_grouped_splits(tmp_path):
         elif row["variant"] == "amount_low_contrast":
             assert parameters["fill"] == "#a0a7b0"
             assert parameters["background"] == "#f1f4f8"
-        elif row["variant"] == "dense_amount_context":
+        elif row["variant"] in {"dense_amount_context", "dense_amount_context_mismatch"}:
+            debit_delta = 500 if row["variant"] == "dense_amount_context_mismatch" else 0
             assert parameters["decoy_amounts_idr"] == [
-                2500, int(row["expected_amount_idr"]) + 2500
+                2500, int(row["expected_amount_idr"]) + 2500 + debit_delta
             ]
+            assert parameters["debit_delta_idr"] == debit_delta
+            assert row["expected_amount_consistency_status"] == (
+                "mismatch" if debit_delta else "consistent"
+            )
             assert len(parameters["decoy_labels"]) == 2
 
 

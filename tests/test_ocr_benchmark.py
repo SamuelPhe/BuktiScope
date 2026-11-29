@@ -34,7 +34,10 @@ def test_summarize_reports_coverage_and_exact_amount_recognition():
     assert metrics["mean_ocr_confidence"] == 85
 
 
-def _make_manifest(tmp_path, *, image_relative_path="images/test/sample.jpg", synthetic_only="True"):
+def _make_manifest(
+    tmp_path, *, image_relative_path="images/test/sample.jpg",
+    synthetic_only="True", expected_amount_consistency_status="not_applicable",
+):
     image_path = tmp_path / image_relative_path
     image_path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (120, 160), "white").save(image_path, format="JPEG")
@@ -42,7 +45,8 @@ def _make_manifest(tmp_path, *, image_relative_path="images/test/sample.jpg", sy
     manifest = tmp_path / "manifest.csv"
     fields = [
         "sample_id", "split", "path", "variant", "layout_id",
-        "amount_format_id", "typography_profile_id", "visible_amount_idr", "synthetic_only",
+        "amount_format_id", "typography_profile_id", "visible_amount_idr",
+        "expected_amount_consistency_status", "synthetic_only",
     ]
     with manifest.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
@@ -56,6 +60,7 @@ def _make_manifest(tmp_path, *, image_relative_path="images/test/sample.jpg", sy
             "amount_format_id": "rp_dot_space",
             "typography_profile_id": "standard_bold",
             "visible_amount_idr": "250000",
+            "expected_amount_consistency_status": expected_amount_consistency_status,
             "synthetic_only": synthetic_only,
         })
     return manifest
@@ -226,6 +231,79 @@ def test_ocr_benchmark_summarizes_transaction_consistency_states():
     assert metrics["status_counts"]["insufficient_data"] == 1
     assert metrics["status_counts"]["insufficient_confidence"] == 1
     assert metrics["status_counts"]["ocr_unavailable"] == 1
+
+
+
+def test_evaluate_manifest_detects_a_ground_truth_mismatch(tmp_path):
+    manifest = _make_manifest(
+        tmp_path, expected_amount_consistency_status="mismatch",
+    )
+    output_dir = tmp_path / "mismatch-reports"
+
+    def fake_ocr(_image):
+        return {
+            "available": True,
+            "text": (
+                "NOMINAL TRANSFER Rp 250.000 "
+                "BIAYA ADMIN Rp 2.500 "
+                "TOTAL DEBIT Rp 253.000"
+            ),
+            "confidence": 92.0,
+            "words": [
+                {"text": "NOMINAL", "x": 10, "y": 10, "width": 55, "height": 16, "line_key": "1"},
+                {"text": "TRANSFER", "x": 70, "y": 10, "width": 65, "height": 16, "line_key": "1"},
+                {"text": "Rp", "x": 140, "y": 10, "width": 18, "height": 16, "line_key": "1"},
+                {"text": "250.000", "x": 165, "y": 10, "width": 65, "height": 16, "line_key": "1"},
+                {"text": "BIAYA", "x": 10, "y": 40, "width": 40, "height": 16, "line_key": "2"},
+                {"text": "ADMIN", "x": 55, "y": 40, "width": 42, "height": 16, "line_key": "2"},
+                {"text": "Rp", "x": 105, "y": 40, "width": 18, "height": 16, "line_key": "2"},
+                {"text": "2.500", "x": 130, "y": 40, "width": 45, "height": 16, "line_key": "2"},
+                {"text": "TOTAL", "x": 10, "y": 70, "width": 40, "height": 16, "line_key": "3"},
+                {"text": "DEBIT", "x": 55, "y": 70, "width": 40, "height": 16, "line_key": "3"},
+                {"text": "Rp", "x": 100, "y": 70, "width": 18, "height": 16, "line_key": "3"},
+                {"text": "253.000", "x": 125, "y": 70, "width": 65, "height": 16, "line_key": "3"},
+            ],
+        }
+
+    report = evaluate_manifest(
+        manifest, split="test", output_dir=output_dir, ocr_runner=fake_ocr,
+    )
+
+    consistency = report["metrics"]["transaction_amount_consistency"]
+    detection = consistency["synthetic_mismatch_detection"]
+    assert consistency["mismatched_samples"] == 1
+    assert detection["true_positives"] == 1
+    assert detection["false_negatives"] == 0
+    assert detection["mismatch_recall"] == 1.0
+    with (output_dir / "samples.csv").open(encoding="utf-8", newline="") as handle:
+        row = next(csv.DictReader(handle))
+    assert row["expected_amount_consistency_status"] == "mismatch"
+    assert row["amount_consistency_status"] == "mismatch"
+    assert row["consistency_difference_idr"] == "500"
+
+
+def test_ocr_benchmark_scores_mismatch_detection_and_false_positives():
+    records = [
+        {"expected_amount_consistency_status": "consistent", "amount_consistency_status": "consistent"},
+        {"expected_amount_consistency_status": "mismatch", "amount_consistency_status": "mismatch"},
+        {"expected_amount_consistency_status": "mismatch", "amount_consistency_status": "consistent"},
+        {"expected_amount_consistency_status": "consistent", "amount_consistency_status": "mismatch"},
+        {"expected_amount_consistency_status": "mismatch", "amount_consistency_status": "insufficient_data"},
+    ]
+
+    metrics = benchmark_module.summarize_transaction_amount_consistency(records)
+    detection = metrics["synthetic_mismatch_detection"]
+
+    assert detection["labelled_samples"] == 5
+    assert detection["classified_samples"] == 4
+    assert detection["unassessed_samples"] == 1
+    assert detection["true_positives"] == 1
+    assert detection["false_positives"] == 1
+    assert detection["false_negatives"] == 1
+    assert detection["true_negatives"] == 1
+    assert detection["mismatch_precision"] == 0.5
+    assert detection["mismatch_recall"] == 0.5
+    assert detection["false_positive_rate"] == 0.5
 
 
 def test_manifest_rejects_non_synthetic_rows(tmp_path):
