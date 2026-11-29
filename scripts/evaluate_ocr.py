@@ -287,7 +287,9 @@ def evaluate_manifest(
             confidence_value = None
 
         amount_consistency = _assess_transaction_amount_consistency(
-            amount_regions, confidence_value
+            amount_regions,
+            confidence_value,
+            ocr_available=bool(ocr_result.get("available")),
         )
         records.append({
             "sample_id": sample["sample_id"],
