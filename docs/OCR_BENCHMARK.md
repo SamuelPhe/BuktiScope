@@ -43,11 +43,24 @@ The API reports the selected method as `ocr_strategy` (`transfer_label_roi_psm6`
 - **Transfer-labeled candidate precision:** matching target candidates divided by all candidates associated with an explicit transfer label. Both metrics are lexical checks, not semantic verification of the transaction.
 - **Mean OCR confidence:** average Tesseract confidence when the engine returned a numeric value. This is not a calibrated probability of correctness.
 
-- **Transaction amount consistency:** checks `transfer_labeled + fee_labeled = debit_total_labeled` only when OCR confidence is at least 40 and exactly one explicitly labelled candidate is available for each of the three roles. The benchmark reports how many samples were checked, how many matched or differed, the match rate among checked samples, and separate counts for ambiguous, incomplete, or low-confidence samples. Missing or duplicate roles, low OCR confidence, and unavailable OCR are reported separately and are not treated as arithmetic mismatches. This is a narrow arithmetic check, not a universal rule for every bank or proof that a transaction settled.
+- **Transaction amount consistency:** checks `transfer_labeled + fee_labeled = debit_total_labeled` only when OCR confidence is at least 40 and exactly one explicitly labelled candidate is available for each of the three roles. Missing or duplicate roles, low OCR confidence, and unavailable OCR remain unassessed rather than being treated as mismatches.
+- **Synthetic mismatch detection:** a paired synthetic fixture deliberately makes the visible debit total Rp500 higher than transfer amount plus the displayed fee. Manifest labels identify the deliberately consistent or inconsistent arithmetic cases. The report compares OCR results with those labels and provides true positives, false positives, false negatives, true negatives, unassessed counts, precision, recall, false-positive rate, and accuracy. These metrics measure only this controlled renderer and must not be interpreted as a bank-specific rule or fraud-detection accuracy.
 
 The report includes aggregate OCR and transaction-consistency metrics, per-variant and per-layout breakdowns, breakdowns by amount format and typography profile, and all nine layout/typography cross-groups in each default split. Each grouped section also reports how often each OCR strategy was used. The manifest's `visible_amount_idr` is the transfer-amount target because the benchmark asks what OCR can read in the image as it exists, including deliberately edited variants. The dense-context fixture deliberately includes admin-fee and total-debit values. Same-line amount-role labels help separate them, but depend on OCR correctly reading the nearby words and are not a universal template parser or proof of transaction semantics. The transaction-consistency metric is only evaluated on samples where all three roles can be read unambiguously; it does not raise the application's risk score.
 
-## Initial transaction consistency baseline (29 November 2026)
+## Earlier transaction consistency baseline (29 November 2026; before mismatch fixtures)
+
+The earlier 180-image baseline contained ten internally consistent dense-context examples and no deliberately inconsistent fixture. Its 10/10 consistency result was only a positive arithmetic sanity check; it did not test mismatch recall or false positives.
+
+## Expanded synthetic mismatch test
+
+The generator now adds a second dense-context image per source receipt. Its transfer amount and admin fee remain the same, while the printed total debit is deliberately higher by Rp500. The matching fixture retains the original arithmetic. These variants stay grouped with their source receipt in one split, avoiding source-level leakage between train, validation, and test.
+
+The benchmark evaluates 190 test images by default: ten consistent and ten intentionally mismatched dense-context fixtures, plus 170 samples without all three explicit amount roles. Use the `synthetic_mismatch_detection` block in `summary.json` to review the confusion matrix and the share of labelled samples that remained unassessed. A missing OCR label is not silently counted as a correct result.
+
+The discrepancy is a test input only. It is not a claim that an image is fraudulent, that a payment failed, or that a bank must always calculate debit totals using this exact formula.
+
+## Archived earlier baseline (29 November 2026)
 
 The default held-out test run (seed `20261127`, Tesseract 5.5.0, 180 images) produced:
 

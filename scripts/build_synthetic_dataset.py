@@ -309,14 +309,15 @@ def make_dense_amount_context(
     original: Image.Image,
     index: int,
     amount: int,
+    debit_delta_idr: int = 0,
 ) -> tuple[Image.Image, dict[str, Any]]:
-    """Add small print with an admin fee and debit total as non-target amounts."""
+    """Add labelled fee/debit amounts, optionally with a known synthetic discrepancy."""
     image = original.copy()
     draw = ImageDraw.Draw(image)
     draw.rectangle((110, 1080, 890, 1240), fill="white")
 
     fee = 2_500
-    debit_total = amount + fee
+    debit_total = amount + fee + debit_delta_idr
     small_font = load_font(15)
     draw.text((125, 1088), f"REFERENCE: DEMO-{index:06d}", font=small_font, fill="#65748a")
     draw.text((125, 1112), f"BIAYA ADMIN {format_amount(fee, 'rp_dot_space')}", font=small_font, fill="#65748a")
@@ -333,6 +334,8 @@ def make_dense_amount_context(
         "decoy_labels": ["BIAYA ADMIN", "TOTAL DEBIT"],
         "text_font_size": 15,
         "target_amount_idr": amount,
+        "debit_delta_idr": debit_delta_idr,
+        "expected_amount_consistency_status": "consistent" if debit_delta_idr == 0 else "mismatch",
     }
 
 
@@ -818,6 +821,15 @@ def build_dataset(output: Path, per_split: int = 10, seed: int = 20261127) -> di
             metadata["amount"], "decoy_amount_context", dense_context_parameters,
         ))
 
+        mismatch_context, mismatch_parameters = make_dense_amount_context(
+            base, index, metadata["amount"], debit_delta_idr=500
+        )
+        variants.append((
+            "dense_amount_context_mismatch", mismatch_context, "synthetic_unmodified",
+            "none", None, metadata["amount"], "decoy_amount_context_mismatch",
+            mismatch_parameters,
+        ))
+
         for (
             variant, image, class_label, manipulation, bbox, visible_amount,
             quality_transform, transform_parameters,
@@ -841,6 +853,9 @@ def build_dataset(output: Path, per_split: int = 10, seed: int = 20261127) -> di
                 "transform_parameters_json": json.dumps(transform_parameters, sort_keys=True),
                 "expected_amount_idr": metadata["amount"],
                 "visible_amount_idr": visible_amount,
+                "expected_amount_consistency_status": transform_parameters.get(
+                    "expected_amount_consistency_status", "not_applicable"
+                ),
                 "expected_recipient": metadata["recipient"],
                 "visible_recipient": recipient_value if variant == "edited_recipient" else metadata["recipient"],
                 "expected_date": metadata["date"],
@@ -919,6 +934,7 @@ def build_dataset(output: Path, per_split: int = 10, seed: int = 20261127) -> di
             "The edited variants are simple field replacements and do not cover sophisticated forgeries.",
             "Quality variants are controlled transformations, not complete simulations of real cameras, screens, or messaging apps.",
             "Screen glare, moiré, shadows, and camera noise are synthetic overlays, not complete physical camera/screen simulations.",
+            "Arithmetic mismatch examples are deliberately synthetic contradictions, not evidence of fraud or payment failure.",
             "Do not claim real-world fraud accuracy from this dataset alone.",
         ],
     }
