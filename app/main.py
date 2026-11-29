@@ -23,8 +23,10 @@ async def lifespan(application: FastAPI):
     try:
         yield
     finally:
-        analyzer.seen_hashes.clear()
-        analyzer.seen_phashes.clear()
+        # Shutdown cleanup uses the same lock as active analysis workers.
+        with analyzer.state_lock:
+            analyzer.seen_hashes.clear()
+            analyzer.seen_phashes.clear()
 
 
 app = FastAPI(
