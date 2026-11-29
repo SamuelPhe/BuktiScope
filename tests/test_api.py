@@ -94,9 +94,15 @@ def test_oversized_amount_header_is_rejected_without_server_error():
 
 def test_analysis_runs_outside_the_event_loop(monkeypatch):
     # CPU-heavy OCR and image work must not block FastAPI's async event loop.
+    execution_context = []
+
     def fake_analyze(**kwargs):
-        with pytest.raises(RuntimeError):
+        try:
             asyncio.get_running_loop()
+        except RuntimeError:
+            execution_context.append("worker")
+        else:
+            execution_context.append("event_loop")
         return {"status": "low_risk"}
 
     monkeypatch.setattr(analyzer, "analyze", fake_analyze)
@@ -108,6 +114,7 @@ def test_analysis_runs_outside_the_event_loop(monkeypatch):
         )
 
     assert response.status_code == 200
+    assert execution_context == ["worker"], "analyzer must run outside the async event loop"
 
 
 def test_invalid_amount_header_is_rejected_before_reading_body():
