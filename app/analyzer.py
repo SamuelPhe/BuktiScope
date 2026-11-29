@@ -153,7 +153,9 @@ class Analyzer:
             )
         }
         amount_consistency = _assess_transaction_amount_consistency(
-            amount_regions, ocr.get("confidence")
+            amount_regions,
+            ocr.get("confidence"),
+            ocr_available=bool(ocr.get("available")),
         )
         if amount_consistency["status"] == "consistent":
             findings.append(_finding(
@@ -606,6 +608,7 @@ def _extract_amounts(text: str) -> list[int]:
 def _assess_transaction_amount_consistency(
     amount_regions: list[dict[str, Any]],
     confidence: float | None,
+    ocr_available: bool = True,
 ) -> dict[str, Any]:
     """Compare transfer + one explicitly labelled fee with one debit total."""
     required_roles = (
@@ -642,6 +645,10 @@ def _assess_transaction_amount_consistency(
         "detected_debit_total_idr": None,
         "difference_idr": None,
     }
+
+    if not ocr_available:
+        result["status"] = "ocr_unavailable"
+        return result
 
     try:
         confidence_value = float(confidence) if confidence is not None else None
