@@ -85,6 +85,61 @@ form.addEventListener('submit', async event => {
   }
 });
 
+function renderAmountConsistency(consistency) {
+  const box = document.querySelector('#amount-consistency-box');
+  const title = document.querySelector('#amount-consistency-title');
+  const values = document.querySelector('#amount-consistency-values');
+  const note = document.querySelector('#amount-consistency-note');
+
+  if (!consistency) {
+    box.classList.add('hidden');
+    return;
+  }
+
+  const roleLabels = {
+    transfer_labeled: 'nominal transfer',
+    fee_labeled: 'biaya/admin',
+    debit_total_labeled: 'total debit'
+  };
+  const formatRoles = roles => roles.map(role => roleLabels[role] || role).join(', ');
+
+  box.dataset.status = consistency.status || 'insufficient_data';
+  box.classList.remove('hidden');
+  values.textContent = '';
+
+  if (consistency.checked) {
+    const formula = formatRupiah(consistency.transfer_amount_idr) + ' + ' +
+      formatRupiah(consistency.fee_amount_idr) + ' = ' +
+      formatRupiah(consistency.calculated_debit_total_idr);
+    values.textContent = formula + ' · Total debit terbaca: ' +
+      formatRupiah(consistency.detected_debit_total_idr);
+
+    if (consistency.status === 'consistent') {
+      title.textContent = 'Perhitungan nominal sesuai';
+      note.textContent = 'Nominal transfer + biaya sama dengan total debit. Ini hanya pemeriksaan angka dari gambar, bukan verifikasi transaksi.';
+    } else {
+      title.textContent = 'Perhitungan nominal berbeda';
+      note.textContent = 'Selisih total debit terhadap hasil penjumlahan: ' +
+        formatRupiah(Math.abs(consistency.difference_idr)) +
+        '. Periksa OCR, label, dan mutasi rekening secara manual.';
+    }
+    return;
+  }
+
+  if (consistency.status === 'ambiguous') {
+    title.textContent = 'Kandidat nominal lebih dari satu';
+    note.textContent = 'Tidak dihitung otomatis karena ada beberapa kandidat untuk: ' +
+      formatRoles(consistency.ambiguous_roles || []) + '.';
+  } else if (consistency.status === 'insufficient_confidence') {
+    title.textContent = 'Confidence OCR belum cukup';
+    note.textContent = 'Pemeriksaan aritmetika memerlukan confidence OCR minimal 40.';
+  } else {
+    title.textContent = 'Belum cukup label untuk dihitung';
+    note.textContent = 'Belum ditemukan satu kandidat yang jelas untuk: ' +
+      formatRoles(consistency.missing_roles || []) + '.';
+  }
+}
+
 function renderResult(data) {
   const overview = document.querySelector('#result-overview');
   const degrees = Math.round(data.risk_score * 3.6);
@@ -100,6 +155,7 @@ function renderResult(data) {
   document.querySelector('#ocr-language').textContent = data.ocr.available ? 'OCR ' + data.ocr.language : 'OCR nonaktif';
   document.querySelector('#ocr-content').textContent = data.ocr.text || (data.ocr.available ? 'Belum ada teks yang berhasil dibaca.' : 'OCR tidak aktif. Instal Tesseract untuk menyalakan pembacaan teks.');
   document.querySelector('#detected-amounts').textContent = data.ocr.amounts_idr.length ? data.ocr.amounts_idr.map(formatRupiah).join(' · ') : 'Tidak terbaca';
+  renderAmountConsistency(data.ocr.amount_consistency);
   const ocrAnnotation = document.querySelector('#ocr-annotation');
   const ocrOverlay = data.ocr.overlay_data_url;
   if (typeof ocrOverlay === 'string' && ocrOverlay.startsWith('data:image/jpeg;base64,')) {
