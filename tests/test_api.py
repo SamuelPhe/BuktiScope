@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import io
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.main import app, analyzer
+from app.main import analyze_receipt, app, analyzer
 
 
 def make_png() -> bytes:
@@ -87,3 +89,38 @@ def test_oversized_amount_header_is_rejected_without_server_error():
             },
         )
     assert response.status_code == 400
+
+
+def test_analysis_runs_outside_the_event_loop(monkeypatch):
+    # CPU-heavy OCR and image work must not block FastAPI's async event loop.
+    def fake_analyze(**kwargs):
+        with pytest.raises(RuntimeError):
+            asyncio.get_running_loop()
+        return {"status": "low_risk"}
+
+    monkeypatch.setattr(analyzer, "analyze", fake_analyze)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/analyze",
+            content=make_png(),
+            headers={"Content-Type": "image/png"},
+        )
+
+    assert response.status_code == 200
+
+
+def test_invalid_amount_header_is_rejected_before_reading_body():
+    class TrackingRequest:
+        headers = {"x-expected-amount": "-1"}
+        consumed = False
+
+        async def stream(self):
+            self.consumed = True
+            yield make_png()
+
+    request = TrackingRequest()
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(analyze_receipt(request))
+
+    assert error.value.status_code == 400
+    assert request.consumed is False
