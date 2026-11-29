@@ -24,6 +24,8 @@ jobs:
       - run: python -m pytest
       - name: Check OCR benchmark CLI entry point
         run: python -m scripts.evaluate_ocr --help
+      - name: Check ELA benchmark CLI entry point
+        run: python -m scripts.evaluate_ela --help
 
   frontend:
     runs-on: ubuntu-latest
