@@ -212,11 +212,12 @@ def test_ocr_benchmark_summarizes_transaction_consistency_states():
         {"amount_consistency_status": "ambiguous", "amount_consistency_checked": False},
         {"amount_consistency_status": "insufficient_data", "amount_consistency_checked": False},
         {"amount_consistency_status": "insufficient_confidence", "amount_consistency_checked": False},
+        {"amount_consistency_status": "ocr_unavailable", "amount_consistency_checked": False},
     ]
 
     metrics = benchmark_module.summarize_transaction_amount_consistency(records)
 
-    assert metrics["sample_count"] == 5
+    assert metrics["sample_count"] == 6
     assert metrics["samples_checked"] == 2
     assert metrics["consistent_samples"] == 1
     assert metrics["mismatched_samples"] == 1
@@ -224,6 +225,7 @@ def test_ocr_benchmark_summarizes_transaction_consistency_states():
     assert metrics["status_counts"]["ambiguous"] == 1
     assert metrics["status_counts"]["insufficient_data"] == 1
     assert metrics["status_counts"]["insufficient_confidence"] == 1
+    assert metrics["status_counts"]["ocr_unavailable"] == 1
 
 
 def test_manifest_rejects_non_synthetic_rows(tmp_path):
