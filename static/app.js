@@ -163,8 +163,12 @@ function renderResult(data) {
   renderAmountConsistency(data.ocr.amount_consistency);
   const ocrAnnotation = document.querySelector('#ocr-annotation');
   const ocrOverlay = data.ocr.overlay_data_url;
-  if (typeof ocrOverlay === 'string' && ocrOverlay.startsWith('data:image/jpeg;base64,')) {
-    document.querySelector('#ocr-overlay-image').src = ocrOverlay;
+  const safeOcrOverlay = typeof ocrOverlay === 'string' &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(ocrOverlay)
+    ? ocrOverlay
+    : null;
+  if (safeOcrOverlay) {
+    document.querySelector('#ocr-overlay-image').src = safeOcrOverlay;
     const amountRoleLabels = {
       transfer_labeled: 'Label: nominal transfer',
       amount_labeled: 'Label: nominal umum',
@@ -180,8 +184,8 @@ function renderResult(data) {
         : region.context_position === 'same_line' ? ' · label sebaris' : '';
       const context = region.context_label ? ' (' + region.context_label + ')' : '';
       return '<div><span>' + (index + 1) + '</span><b>' + escapeHtml(formatRupiah(region.amount_idr)) +
-        '</b><small>' + escapeHtml(roleLabel + context + contextPosition) + ' · X ' + region.x + ' · Y ' + region.y +
-        ' · ' + region.width + ' × ' + region.height + ' px</small></div>';
+        '</b><small>' + escapeHtml(roleLabel + context + contextPosition) + ' · X ' + escapeHtml(region.x) + ' · Y ' + escapeHtml(region.y) +
+        ' · ' + escapeHtml(region.width) + ' × ' + escapeHtml(region.height) + ' px</small></div>';
     }).join('');
     ocrAnnotation.classList.remove('hidden');
   } else {
