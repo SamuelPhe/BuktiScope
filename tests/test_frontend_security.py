@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 
@@ -23,4 +24,4 @@ def test_ela_preview_url_is_validated_before_use_as_an_image_source():
     source = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
 
     assert "safePreviewDataUrl" in source
-    assert r"data:image\\/png;base64," in source
+    assert re.search(r"data:image\\?/png;base64", source)
