@@ -19,7 +19,7 @@ The default test split contains 180 images from ten source receipts. All variant
 
 ## Evaluation method
 
-The benchmark calls the same `_ela_analysis` function used by the application. It does not introduce a second ELA algorithm or change the runtime analyzer.
+The benchmark calls the same `_ela_analysis` function used by the application. It does not introduce a second ELA algorithm or change the runtime analyzer. An opt-in diagnostic argument includes the 16 raw tile scores for the benchmark only; ordinary application calls keep the existing compact response.
 
 For the original dataset scenario, edited samples use the manifest's `manipulation_bbox_xyxy`, a coarse rectangle around the changed field. The evaluator measures how much of that rectangle is overlapped by the up-to-three ELA hotspot tiles. The tiles are cells from the application's existing 4×4 grid; their intersections do not overlap.
 
@@ -31,7 +31,8 @@ For unmodified samples, the evaluator reports the share that has one or more ELA
 
 - **Original-pipeline field overlap/coverage:** overlap and mean coverage for the existing pre-encoding edit fixtures.
 - **Post-compression patch overlap/coverage:** overlap and mean coverage after adding a separately compressed field patch to a clean JPEG, reported separately for patch qualities 72 and 35.
-- **Paired clean coverage and coverage gain:** the same field's hotspot coverage on the untouched clean JPEG, plus the difference after patching at each quality.
+- **Unthresholded top-three overlap:** coverage by the three highest-scoring tiles before the app's threshold removes low-scoring tiles; this diagnoses whether the threshold or the underlying ranking is the limiting factor.
+- **Paired clean coverage and coverage gain:** the same field's hotspot and unthresholded top-three coverage on the untouched clean JPEG, plus the difference after patching at each quality.
 - **Hotspot presence rate:** share of unmodified control images that contain at least one hotspot.
 - **Mean hotspot count:** average number of hotspots per image, separately for edited and unmodified samples.
 - **Per-variant and per-layout summaries:** diagnostic breakdowns that show where the current visualization behaves differently.
@@ -59,7 +60,7 @@ The result shows that the current ELA configuration does not localize these simp
 The script writes:
 
 - `summary.json`: aggregate metrics for the original pipeline and paired post-compression patch, plus breakdowns by variant and fictional layout.
-- `samples.csv`: synthetic sample IDs, scenarios, class labels, field boxes, hotspot counts, overlap coverage, paired clean coverage, and hotspot coordinates.
+- `samples.csv`: synthetic sample IDs, scenarios, patch quality, class labels, field boxes, thresholded hotspot coverage, unthresholded top-three coverage, paired clean coverage, and hotspot coordinates.
 
 The benchmark does not write image bytes, OCR text, recipient names, or customer evidence to the report. It accepts only manifest rows marked `synthetic_only=true`, validates class labels and edited-field boxes, and rejects image paths that escape the dataset directory.
 
