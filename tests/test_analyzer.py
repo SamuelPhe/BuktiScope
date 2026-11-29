@@ -736,6 +736,53 @@ def test_analyzer_exposes_label_aware_amount_roles(monkeypatch):
         "balance_labeled": 0,
         "unclassified": 0,
     }
+    assert result["ocr"]["amount_consistency"]["status"] == "consistent"
+    assert result["risk_score"] == 0
+
+
+def test_analyzer_reports_amount_arithmetic_mismatch_without_risk_points(monkeypatch):
+    text = (
+        "NOMINAL TRANSFER Rp 250.000 "
+        "BIAYA ADMIN Rp 2.500 "
+        "TOTAL DEBIT Rp 253.000"
+    )
+    tokens = [
+        ("NOMINAL", "line-1"), ("TRANSFER", "line-1"),
+        ("Rp", "line-1"), ("250.000", "line-1"),
+        ("BIAYA", "line-2"), ("ADMIN", "line-2"),
+        ("Rp", "line-2"), ("2.500", "line-2"),
+        ("TOTAL", "line-3"), ("DEBIT", "line-3"),
+        ("Rp", "line-3"), ("253.000", "line-3"),
+    ]
+    words = [
+        {
+            "text": token,
+            "x": index * 40,
+            "y": 100 + (int(line[-1]) - 1) * 30,
+            "width": 35,
+            "height": 18,
+            "line_key": line,
+        }
+        for index, (token, line) in enumerate(tokens)
+    ]
+    monkeypatch.setattr(analyzer_module, "_run_ocr", lambda image, psm=6: {
+        "available": True, "language": "ind+eng", "text": text,
+        "confidence": 94.0, "words": words,
+    })
+
+    result = Analyzer.create().analyze(
+        png_bytes(), "receipt.png", expected_amount=250000
+    )
+
+    consistency = result["ocr"]["amount_consistency"]
+    assert consistency["status"] == "mismatch"
+    assert consistency["difference_idr"] == 500
+    assert result["risk_score"] == 0
+    finding = next(
+        item for item in result["findings"]
+        if item["code"] == "transaction_amounts_mismatch"
+    )
+    assert finding["points"] == 0
 
 
 def test_analyzer_returns_ocr_overlay_for_detected_amount(monkeypatch):

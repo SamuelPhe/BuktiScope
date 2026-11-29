@@ -43,19 +43,73 @@ The API reports the selected method as `ocr_strategy` (`transfer_label_roi_psm6`
 - **Transfer-labeled candidate precision:** matching target candidates divided by all candidates associated with an explicit transfer label. Both metrics are lexical checks, not semantic verification of the transaction.
 - **Mean OCR confidence:** average Tesseract confidence when the engine returned a numeric value. This is not a calibrated probability of correctness.
 
-The report includes aggregate metrics, per-variant and per-layout breakdowns, breakdowns by amount format and typography profile, and all nine layout/typography cross-groups in each default split. Each grouped section also reports how often each OCR strategy was used. The manifest's `visible_amount_idr` is the transfer-amount target because the benchmark asks what OCR can read in the image as it exists, including deliberately edited variants. The dense-context fixture deliberately includes admin-fee and total-debit values. Same-line amount-role labels help separate them, but depend on OCR correctly reading the nearby words and are not a universal template parser or proof of transaction semantics.
+- **Transaction amount consistency:** checks `transfer_labeled + fee_labeled = debit_total_labeled` only when OCR confidence is at least 40 and exactly one explicitly labelled candidate is available for each of the three roles. Missing or duplicate roles, low OCR confidence, and unavailable OCR remain unassessed rather than being treated as mismatches.
+- **Synthetic mismatch detection:** a paired synthetic fixture deliberately makes the visible debit total Rp500 higher than transfer amount plus the displayed fee. Manifest labels identify the deliberately consistent or inconsistent arithmetic cases. The report compares OCR results with those labels and provides true positives, false positives, false negatives, true negatives, unassessed counts, precision, recall, false-positive rate, and accuracy. These metrics measure only this controlled renderer and must not be interpreted as a bank-specific rule or fraud-detection accuracy.
+
+The report includes aggregate OCR and transaction-consistency metrics, per-variant and per-layout breakdowns, breakdowns by amount format and typography profile, and all nine layout/typography cross-groups in each default split. Each grouped section also reports how often each OCR strategy was used. The manifest's `visible_amount_idr` is the transfer-amount target because the benchmark asks what OCR can read in the image as it exists, including deliberately edited variants. The dense-context fixture deliberately includes admin-fee and total-debit values. Same-line amount-role labels help separate them, but depend on OCR correctly reading the nearby words and are not a universal template parser or proof of transaction semantics. The transaction-consistency metric is only evaluated on samples where all three roles can be read unambiguously; it does not raise the application's risk score.
+
+## Earlier transaction consistency baseline (29 November 2026; before mismatch fixtures)
+
+The earlier 180-image baseline contained ten internally consistent dense-context examples and no deliberately inconsistent fixture. Its 10/10 consistency result was only a positive arithmetic sanity check; it did not test mismatch recall or false positives.
+
+## Expanded synthetic mismatch test
+
+The generator now adds a second dense-context image per source receipt. Its transfer amount and admin fee remain the same, while the printed total debit is deliberately higher by Rp500. The matching fixture retains the original arithmetic. These variants stay grouped with their source receipt in one split, avoiding source-level leakage between train, validation, and test.
+
+The benchmark evaluates 190 test images by default: ten consistent and ten intentionally mismatched dense-context fixtures, plus 170 samples without all three explicit amount roles. Use the `synthetic_mismatch_detection` block in `summary.json` to review the confusion matrix and the share of labelled samples that remained unassessed. A missing OCR label is not silently counted as a correct result.
+
+The discrepancy is a test input only. It is not a claim that an image is fraudulent, that a payment failed, or that a bank must always calculate debit totals using this exact formula.
+
+### Measured result (29 November 2026)
+
+Tesseract 5.5.0 with Indonesian and English language data produced the following result on the held-out `test` split (seed `20261127`):
+
+| Metric | Result |
+|---|---:|
+| Test images | 190 |
+| Exact target-amount OCR | 190 / 190 (100%) |
+| Samples with all three amount roles | 20 |
+| Samples assessed by the arithmetic check | 20 / 20 |
+| True positives (deliberate mismatches found) | 10 |
+| False positives (consistent examples flagged) | 0 |
+| False negatives (mismatches missed) | 0 |
+| True negatives (consistent examples left unflagged) | 10 |
+| Mismatch precision / recall | 100% / 100% |
+| False-positive rate | 0% |
+| Samples without sufficient amount labels | 170 |
+
+All ten deliberate Rp500 discrepancies were identified, and all ten matching controls were classified as consistent. No labelled example was left unassessed. The remaining 170 images lacked the complete set of transfer, fee, and debit-total labels, so the arithmetic check correctly returned `insufficient_data` for them. Mean OCR confidence across the test split was 93.83; confidence is not a calibrated probability.
+
+This is a narrow result from ten positive and ten negative examples generated by one fictional renderer. It is useful as a regression test for these label patterns, not as an estimate of real-world fraud detection, bank-template coverage, or payment-verification accuracy.
+
+## Archived earlier baseline (29 November 2026)
+
+The default held-out test run (seed `20261127`, Tesseract 5.5.0, 180 images) produced:
+
+| Metric | Result |
+|---|---:|
+| Samples with all three explicit amount roles | 10 / 180 |
+| Samples checked arithmetically | 10 |
+| Checked samples with matching sum | 10 / 10 (100%) |
+| Checked samples with mismatch | 0 |
+| Samples without enough labelled data | 170 |
+| OCR confidence on the dense-context group | 94.23 average |
+
+All ten `dense_amount_context` samples had one transfer-labeled amount, one admin-fee amount, and one debit-total amount. OCR read 10/10 target transfer amounts exactly and found the two additional monetary values per sample (20 non-target candidates in total). The role-aware arithmetic check confirmed the visible equation in all ten samples.
+
+This is a narrow, positive sanity baseline: only ten controlled synthetic images exercised the arithmetic check, all generated from the same fictional renderer. It does **not** test the mismatch-detection rate on real bank receipts, nor does a 100% match rate prove real-world reliability. The other 170 samples intentionally did not include all three required roles and were left unassessed rather than guessed. Unit tests separately cover a synthetic 500-Rupiah arithmetic mismatch, missing roles, duplicate candidates, low OCR confidence, and unavailable OCR. The mismatch path remains informational and adds zero risk points.
 
 ## Output and privacy
 
 The script writes:
-- `summary.json`: engine details, exact-match/coverage/candidate-precision and role-label metrics, per-variant, per-layout, per-format, per-typography and layout/typography cross-group metrics, with OCR strategy counts for each group.
-- `samples.csv`: sample identifier, layout, amount format, typography profile, variant, expected visible amount, extracted candidates, candidate role counts, transfer-labeled candidate values, match flags, selected OCR strategy, and OCR confidence.
+- `summary.json`: engine details, exact-match/coverage/candidate-precision, role-label and transaction-consistency metrics, per-variant, per-layout, per-format, per-typography and layout/typography cross-group metrics, with OCR strategy counts for each group.
+- `samples.csv`: sample identifier, layout, amount format, typography profile, variant, expected visible amount, extracted candidates, candidate role counts, transfer-labeled candidate values, arithmetic-check status and values, match flags, selected OCR strategy, and OCR confidence.
 
 Raw OCR text and image bytes are not copied into the report. The script accepts only manifest rows explicitly marked `synthetic_only=true`, validates the selected split, and prevents image paths from escaping the dataset directory.
 
 ## GitHub Actions
 
-The **Benchmark synthetic OCR** workflow runs when relevant benchmark code is pushed to `main`, or manually from the Actions tab. It regenerates synthetic fixtures, installs Tesseract with Indonesian and English language data, evaluates the selected split (default `test`), and uploads a report artifact retained for 14 days.
+The **Benchmark synthetic OCR** workflow runs on relevant pull requests and pushes to `main`, or manually from the Actions tab. It regenerates synthetic fixtures, installs Tesseract with Indonesian and English language data, evaluates the selected split (default `test`), and uploads a report artifact retained for 14 days.
 
 ## Interpretation limits
 

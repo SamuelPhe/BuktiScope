@@ -18,6 +18,17 @@
 .ocr-region-list small{grid-column:2;font-size:8px;color:#8997aa;text-align:left}
 
 
+/* Transaction amount consistency: informational arithmetic only. */
+.amount-consistency{margin-top:14px;padding:12px 13px;border:1px solid #e7ebf1;border-radius:9px;background:#f8fafd}
+.amount-consistency>b{display:block;font-size:10px;color:#44566f}
+.amount-consistency>p{margin:7px 0 4px;font:600 10px/1.6 ui-monospace,monospace;color:#4c5d75;overflow-wrap:anywhere}
+.amount-consistency>small{display:block;font-size:8px;line-height:1.55;color:#8794a7}
+.amount-consistency[data-status="consistent"]{background:#f2f8f5;border-color:#dcece4}
+.amount-consistency[data-status="consistent"]>b{color:#28785f}
+.amount-consistency[data-status="mismatch"]{background:#fff8ed;border-color:#f0e3cb}
+.amount-consistency[data-status="mismatch"]>b{color:#986b2b}
+
+
 /* Make the main content reachable without tabbing through every navigation link. */
 .skip-link{position:absolute;top:12px;left:-9999px;z-index:1000;padding:11px 15px;border-radius:8px;background:var(--navy);color:#fff;font-size:12px;font-weight:700;text-decoration:none}
 .skip-link:focus{left:14px;outline:3px solid rgba(73,107,232,.55);outline-offset:3px}
