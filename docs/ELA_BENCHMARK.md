@@ -21,15 +21,17 @@ The default test split contains 180 images from ten source receipts. All variant
 
 The benchmark calls the same `_ela_analysis` function used by the application. It does not introduce a second ELA algorithm or change the runtime analyzer.
 
-For edited samples, the dataset manifest includes `manipulation_bbox_xyxy`, a coarse rectangle around the changed field. The evaluator measures how much of that rectangle is overlapped by the up-to-three ELA hotspot tiles. The tiles are cells from the application's existing 4×4 grid; their intersections do not overlap.
+For the original dataset scenario, edited samples use the manifest's `manipulation_bbox_xyxy`, a coarse rectangle around the changed field. The evaluator measures how much of that rectangle is overlapped by the up-to-three ELA hotspot tiles. The tiles are cells from the application's existing 4×4 grid; their intersections do not overlap.
+
+A second, paired scenario constructs a controlled **post-compression local patch** for every edited sample. It takes the matching clean JPEG from the same source receipt, compresses the edited field crop separately at JPEG quality 72, pastes that crop onto the clean image, then exports the composite at quality 94. The resulting hotspot coverage is compared with the same field area on the matching untouched clean JPEG. This intentionally creates a local compression-history difference; it is a stress fixture, not a full simulation of real editing software.
 
 For unmodified samples, the evaluator reports the share that has one or more ELA hotspots. This is deliberately called a **hotspot presence rate**, not a false-positive rate: the application does not use ELA as a binary manipulation classifier, and the benchmark has no validated anomaly threshold.
 
 ## Metrics
 
-- **Field overlap rate:** share of edited samples where at least one hotspot intersects the edited field box.
-- **Field coverage at 10 percent rate:** share of edited samples where hotspots cover at least 10% of the coarse edited field box.
-- **Mean field coverage:** average fraction of the edited field box covered by the selected hotspot tiles.
+- **Original-pipeline field overlap/coverage:** overlap and mean coverage for the existing pre-encoding edit fixtures.
+- **Post-compression patch overlap/coverage:** overlap and mean coverage after adding a separately compressed field patch to a clean JPEG.
+- **Paired clean coverage and coverage gain:** the same field's hotspot coverage on the untouched clean JPEG, plus the difference after patching.
 - **Hotspot presence rate:** share of unmodified control images that contain at least one hotspot.
 - **Mean hotspot count:** average number of hotspots per image, separately for edited and unmodified samples.
 - **Per-variant and per-layout summaries:** diagnostic breakdowns that show where the current visualization behaves differently.
@@ -50,14 +52,14 @@ The default held-out test run (seed `20261127`, ten source receipts per split) e
 
 This is a baseline for the dataset's current edit-generation pipeline, not a general conclusion about ELA. The current generator applies the field replacement to the in-memory receipt image, then saves the complete edited image as JPEG at quality 94. The changed field and the surrounding image therefore receive the same final JPEG encoding pass. This does not model a local patch inserted into an already-compressed JPEG, where the edited region can carry a different compression history.
 
-The result shows that the current ELA configuration does not localize these simple pre-encoding field replacements. Before deciding to remove or tune ELA, add a separate controlled fixture for post-compression local edits and compare it against benign re-exports. Do not change the risk score based on this synthetic baseline.
+The result shows that the current ELA configuration does not localize these simple pre-encoding field replacements. The paired post-compression patch experiment below is designed to test the separate compression-history case. Do not change the risk score based on this synthetic baseline.
 
 ## Output and privacy
 
 The script writes:
 
-- `summary.json`: aggregate metrics and breakdowns by variant and fictional layout.
-- `samples.csv`: synthetic sample IDs, class labels, field boxes, hotspot counts, overlap coverage, and hotspot coordinates.
+- `summary.json`: aggregate metrics for the original pipeline and paired post-compression patch, plus breakdowns by variant and fictional layout.
+- `samples.csv`: synthetic sample IDs, scenarios, class labels, field boxes, hotspot counts, overlap coverage, paired clean coverage, and hotspot coordinates.
 
 The benchmark does not write image bytes, OCR text, recipient names, or customer evidence to the report. It accepts only manifest rows marked `synthetic_only=true`, validates class labels and edited-field boxes, and rejects image paths that escape the dataset directory.
 
