@@ -735,7 +735,11 @@ def _normalize_recipient(value: str | None) -> str:
     return re.sub(r"[^a-z0-9]", "", (value or "").lower())
 
 
-def _ela_analysis(image: Image.Image, image_format: str) -> dict[str, Any] | None:
+def _ela_analysis(
+    image: Image.Image,
+    image_format: str,
+    include_tile_scores: bool = False,
+) -> dict[str, Any] | None:
     if image_format != "JPEG":
         return None
 
@@ -808,7 +812,7 @@ def _ela_analysis(image: Image.Image, image_format: str) -> dict[str, Any] | Non
 
     output = io.BytesIO()
     preview.save(output, format="PNG", optimize=True)
-    return {
+    result = {
         "available": True,
         "mean_difference": round(mean, 3),
         "p95_difference": round(p95, 3),
@@ -822,3 +826,17 @@ def _ela_analysis(image: Image.Image, image_format: str) -> dict[str, Any] | Non
             "This is a navigation aid for human review, not evidence of editing."
         ),
     }
+    if include_tile_scores:
+        # Keep raw 4x4 scores opt-in for diagnostics; the normal API response stays compact.
+        result["tile_scores"] = [
+            {
+                "x": int(item["x"]),
+                "y": int(item["y"]),
+                "width": int(item["width"]),
+                "height": int(item["height"]),
+                "mean_difference": round(float(item["mean"]), 3),
+                "p95_difference": round(float(item["p95"]), 3),
+            }
+            for item in tile_scores
+        ]
+    return result

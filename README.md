@@ -113,6 +113,17 @@ python -m scripts.evaluate_ocr --manifest data/synthetic/manifest.csv --split te
 
 The report contains exact visible-amount match rate, amount-read coverage, expected-amount candidate precision, same-line amount-role metrics, confidence summaries, breakdowns by variant/layout/amount format/typography, and OCR strategy counts for each group. It does not measure fraud-detection accuracy or payment authenticity. The benchmark accepts only rows marked `synthetic_only=true`, and it does not include raw OCR text in its output. See [docs/OCR_BENCHMARK.md](docs/OCR_BENCHMARK.md). A GitHub Actions workflow can generate the dataset, run the benchmark, and upload the report artifact.
 
+## Evaluate ELA localization on synthetic data
+
+The ELA visualization can be evaluated against the coarse changed-field boxes in the synthetic dataset. Run the benchmark on the held-out test split:
+
+```bash
+python -m scripts.evaluate_ela --manifest data/synthetic/manifest.csv --split test --output-dir data/ela-benchmark
+```
+
+The report compares original pre-encoding edits with paired JPEG patch simulations (quality 72 and 35), measuring hotspot overlap against the changed field and its matching clean source. Hotspot presence is not a false-positive rate, and these measurements do not establish whether a real receipt is authentic or fraudulent. The evaluator reuses the application's current ELA implementation and writes only aggregate metrics and synthetic sample metadata. See [docs/ELA_BENCHMARK.md](docs/ELA_BENCHMARK.md). GitHub Actions runs this benchmark for relevant pull requests and pushes to `main`, then uploads the report artifact.
+
+
 
 ## Generate synthetic demo images
 
