@@ -123,7 +123,7 @@ def summarize_transaction_amount_consistency(
     """Summarize arithmetic checks only for samples with sufficient explicit labels."""
     statuses = (
         "consistent", "mismatch", "ambiguous",
-        "insufficient_data", "insufficient_confidence",
+        "insufficient_data", "insufficient_confidence", "ocr_unavailable",
     )
     status_counts = {
         status: sum(
