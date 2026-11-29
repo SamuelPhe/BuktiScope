@@ -145,14 +145,16 @@ function renderAmountConsistency(consistency) {
 
 function renderResult(data) {
   const overview = document.querySelector('#result-overview');
-  const degrees = Math.round(data.risk_score * 3.6);
-  overview.innerHTML = '<div class="score-ring" style="--score:' + degrees + 'deg"><div class="score-ring-inner">' + data.risk_score + '</div></div>' +
+  const parsedScore = Number(data.risk_score);
+  const riskScore = Number.isFinite(parsedScore) ? Math.min(100, Math.max(0, parsedScore)) : 0;
+  const degrees = Math.round(riskScore * 3.6);
+  overview.innerHTML = '<div class="score-ring" style="--score:' + degrees + 'deg"><div class="score-ring-inner">' + escapeHtml(riskScore) + '</div></div>' +
     '<div class="overview-copy"><span class="status-chip ' + escapeHtml(data.status) + '">' + escapeHtml(data.status_label) + '</span>' +
-    '<h3>Skor risiko gambar: ' + data.risk_score + '/100</h3><p>Skor adalah ringkasan sinyal pemeriksaan, bukan probabilitas penipuan.</p></div>';
+    '<h3>Skor risiko gambar: ' + escapeHtml(riskScore) + '/100</h3><p>Skor adalah ringkasan sinyal pemeriksaan, bukan probabilitas penipuan.</p></div>';
   document.querySelector('#findings-list').innerHTML = data.findings.map(item =>
     '<div class="finding"><span class="finding-dot ' + escapeHtml(item.severity) + '"></span><div><b>' +
     escapeHtml(item.title) + '</b><p>' + escapeHtml(item.detail) + '</p></div><span class="points">' +
-    (item.points ? '+' + item.points + ' poin' : 'Info') + '</span></div>'
+    (item.points ? '+' + escapeHtml(item.points) + ' poin' : 'Info') + '</span></div>'
   ).join('');
   document.querySelector('#finding-count').textContent = data.findings.length + ' temuan';
   document.querySelector('#ocr-language').textContent = data.ocr.available ? 'OCR ' + data.ocr.language : 'OCR nonaktif';
@@ -204,20 +206,27 @@ function renderResult(data) {
     '<div class="property"><span>' + escapeHtml(label) + '</span><b>' + escapeHtml(String(value)) + '</b></div>'
   ).join('');
   const ela = document.querySelector('#ela-content');
-  if (data.ela && data.ela.available) {
+  const previewDataUrl = data.ela?.preview_data_url;
+  const safePreviewDataUrl = typeof previewDataUrl === 'string' &&
+    /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(previewDataUrl)
+    ? previewDataUrl
+    : null;
+  if (data.ela && data.ela.available && safePreviewDataUrl) {
     const hotspots = Array.isArray(data.ela.hotspots) ? data.ela.hotspots : [];
     const hotspotMarkup = hotspots.length
       ? '<div class="hotspot-list"><b>Area dengan perbedaan relatif tertinggi</b>' +
         hotspots.map((region, index) =>
-          '<div><span>' + (index + 1) + '</span><small>X ' + region.x + ' · Y ' + region.y +
-          ' · ' + region.width + ' × ' + region.height + ' px</small><em>mean ' +
-          region.mean_difference + '</em></div>'
+          '<div><span>' + (index + 1) + '</span><small>X ' + escapeHtml(region.x) + ' · Y ' + escapeHtml(region.y) +
+          ' · ' + escapeHtml(region.width) + ' × ' + escapeHtml(region.height) + ' px</small><em>mean ' +
+          escapeHtml(region.mean_difference) + '</em></div>'
         ).join('') + '</div>'
       : '<p class="muted-copy">Tidak ditemukan tile dengan perbedaan relatif yang melewati ambang tampilan. Ini bukan bukti bahwa gambar tidak diedit.</p>';
-    ela.innerHTML = '<img src="' + data.ela.preview_data_url + '" alt="Peta ELA dengan kotak area perbedaan relatif">' +
+    ela.innerHTML = '<img src="' + safePreviewDataUrl + '" alt="Peta ELA dengan kotak area perbedaan relatif">' +
       hotspotMarkup +
-      '<p class="muted-copy">Rata-rata perbedaan ' + data.ela.mean_difference + '; persentil 95 ' +
-      data.ela.p95_difference + '. ' + escapeHtml(data.ela.interpretation) + '</p>';
+      '<p class="muted-copy">Rata-rata perbedaan ' + escapeHtml(data.ela.mean_difference) + '; persentil 95 ' +
+      escapeHtml(data.ela.p95_difference) + '. ' + escapeHtml(data.ela.interpretation) + '</p>';
+  } else if (data.ela && data.ela.available) {
+    ela.textContent = 'Pratinjau ELA tidak tersedia dalam format gambar yang diizinkan.';
   } else {
     ela.innerHTML = '<p class="muted-copy">ELA hanya ditampilkan untuk JPEG. Ini bukan berarti file PNG/WEBP aman atau mencurigakan.</p>';
   }
