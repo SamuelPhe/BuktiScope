@@ -12,6 +12,7 @@ from typing import Any, Callable
 from PIL import Image, ImageOps
 
 from app.analyzer import (
+    _assess_transaction_amount_consistency,
     _extract_amounts,
     _locate_amount_regions,
     _run_ocr_with_fallback,
@@ -30,6 +31,7 @@ LIMITATIONS = [
     "The three fictional receipt layouts are not based on real banks and do not represent the diversity of real receipt templates.",
     "Synthetic quality transforms do not reproduce real cameras, screen glare, moiré, reflections, or messenger-specific processing.",
     "Results must not be presented as real-world fraud-detection accuracy.",
+    "Transfer amount plus a clearly labelled fee equalling total debit is only an arithmetic consistency check, not a universal bank rule or proof of settlement.",
 ]
 
 
@@ -115,6 +117,35 @@ def _rate(numerator: int, denominator: int) -> float | None:
     return round(numerator / denominator, 4)
 
 
+def summarize_transaction_amount_consistency(
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Summarize arithmetic checks only for samples with sufficient explicit labels."""
+    statuses = (
+        "consistent", "mismatch", "ambiguous",
+        "insufficient_data", "insufficient_confidence",
+    )
+    status_counts = {
+        status: sum(
+            item.get("amount_consistency_status", "insufficient_data") == status
+            for item in records
+        )
+        for status in statuses
+    }
+    checked_count = sum(bool(item.get("amount_consistency_checked")) for item in records)
+
+    return {
+        "sample_count": len(records),
+        "samples_checked": checked_count,
+        "consistent_samples": status_counts["consistent"],
+        "mismatched_samples": status_counts["mismatch"],
+        "consistency_match_rate_when_checked": _rate(
+            status_counts["consistent"], checked_count
+        ),
+        "status_counts": status_counts,
+    }
+
+
 def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     """Summarize exact visible-amount recognition without treating it as fraud detection."""
     sample_count = len(records)
@@ -172,6 +203,7 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
         "total_amount_candidates": total_candidate_count,
         "expected_amount_candidate_precision": _rate(exact_count, total_candidate_count),
         "amount_role_counts": amount_role_counts,
+        "transaction_amount_consistency": summarize_transaction_amount_consistency(records),
         "samples_with_transfer_labeled_amount": transfer_labeled_sample_count,
         "expected_transfer_labeled_amount_matches": expected_transfer_matches,
         "expected_transfer_labeled_candidate_count": expected_transfer_candidate_count,
@@ -254,6 +286,9 @@ def evaluate_manifest(
         except (TypeError, ValueError):
             confidence_value = None
 
+        amount_consistency = _assess_transaction_amount_consistency(
+            amount_regions, confidence_value
+        )
         records.append({
             "sample_id": sample["sample_id"],
             "split": sample["split"],
@@ -271,6 +306,15 @@ def evaluate_manifest(
             "transfer_labeled_amounts_idr": transfer_labeled_amounts,
             "expected_in_transfer_label": expected in transfer_labeled_amounts,
             "expected_transfer_labeled_candidate_count": expected_transfer_candidate_count,
+            "amount_consistency_status": amount_consistency["status"],
+            "amount_consistency_checked": amount_consistency["checked"],
+            "consistency_transfer_amount_idr": amount_consistency["transfer_amount_idr"],
+            "consistency_fee_amount_idr": amount_consistency["fee_amount_idr"],
+            "consistency_calculated_debit_total_idr": amount_consistency["calculated_debit_total_idr"],
+            "consistency_detected_debit_total_idr": amount_consistency["detected_debit_total_idr"],
+            "consistency_difference_idr": amount_consistency["difference_idr"],
+            "consistency_missing_roles": amount_consistency["missing_roles"],
+            "consistency_ambiguous_roles": amount_consistency["ambiguous_roles"],
             "ocr_available": bool(ocr_result.get("available")),
             "ocr_strategy": str(ocr_result.get("ocr_strategy") or "custom"),
             "confidence": confidence_value,
@@ -334,6 +378,11 @@ def evaluate_manifest(
         "unexpected_amount_count", "amount_candidate_count", "amount_role_counts",
         "transfer_labeled_amounts_idr", "expected_in_transfer_label",
         "expected_transfer_labeled_candidate_count",
+        "amount_consistency_status", "amount_consistency_checked",
+        "consistency_transfer_amount_idr", "consistency_fee_amount_idr",
+        "consistency_calculated_debit_total_idr",
+        "consistency_detected_debit_total_idr", "consistency_difference_idr",
+        "consistency_missing_roles", "consistency_ambiguous_roles",
         "ocr_available", "ocr_strategy", "confidence",
     ]
     with (output_dir / "samples.csv").open("w", newline="", encoding="utf-8") as handle:
@@ -344,6 +393,8 @@ def evaluate_manifest(
             row["extracted_amounts_idr"] = json.dumps(row["extracted_amounts_idr"])
             row["amount_role_counts"] = json.dumps(row["amount_role_counts"])
             row["transfer_labeled_amounts_idr"] = json.dumps(row["transfer_labeled_amounts_idr"])
+            row["consistency_missing_roles"] = json.dumps(row["consistency_missing_roles"])
+            row["consistency_ambiguous_roles"] = json.dumps(row["consistency_ambiguous_roles"])
             writer.writerow(row)
 
     return report
