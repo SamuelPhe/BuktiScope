@@ -152,6 +152,27 @@ class Analyzer:
                 "debit_total_labeled", "balance_labeled", "unclassified",
             )
         }
+        amount_consistency = _assess_transaction_amount_consistency(
+            amount_regions, ocr.get("confidence")
+        )
+        if amount_consistency["status"] == "consistent":
+            findings.append(_finding(
+                "transaction_amounts_consistent", "info", "Perhitungan nominal saling sesuai",
+                "Nominal transfer ditambah biaya yang terbaca sama dengan total debit. Ini hanya pemeriksaan aritmetika dari teks gambar, bukan verifikasi transaksi atau dana diterima.",
+                0,
+            ))
+        elif amount_consistency["status"] == "mismatch":
+            findings.append(_finding(
+                "transaction_amounts_mismatch", "low", "Perhitungan nominal perlu ditinjau",
+                "Nominal transfer ditambah biaya yang terbaca tidak sama dengan total debit. Selisih dapat berasal dari OCR, label, atau komponen transaksi lain; periksa bukti dan mutasi rekening secara manual.",
+                0,
+            ))
+        elif amount_consistency["status"] == "ambiguous":
+            findings.append(_finding(
+                "transaction_amounts_ambiguous", "info", "Konsistensi nominal belum dapat dihitung",
+                "Lebih dari satu kandidat ditemukan untuk salah satu label nominal. Bukti perlu ditinjau manual; sistem tidak memilih angka secara otomatis.",
+                0,
+            ))
         ocr_overlay = _ocr_overlay(image, amount_regions)
         normalized_expected = _normalize_recipient(expected_recipient)
         recipient_match: bool | None = None
@@ -299,6 +320,7 @@ class Analyzer:
                 "amount_regions": amount_regions,
                 "transfer_labeled_amounts_idr": transfer_labeled_amounts,
                 "amount_role_counts": amount_role_counts,
+                "amount_consistency": amount_consistency,
                 "overlay_data_url": ocr_overlay,
             },
             "comparison": {
@@ -579,6 +601,85 @@ def _extract_amounts(text: str) -> list[int]:
 
 
 
+
+
+def _assess_transaction_amount_consistency(
+    amount_regions: list[dict[str, Any]],
+    confidence: float | None,
+) -> dict[str, Any]:
+    """Compare transfer + one explicitly labelled fee with one debit total."""
+    required_roles = (
+        "transfer_labeled",
+        "fee_labeled",
+        "debit_total_labeled",
+    )
+    candidates: dict[str, list[int]] = {role: [] for role in required_roles}
+
+    # Only use regions whose role came with an explicit nearby or same-line label.
+    for region in amount_regions:
+        role = region.get("amount_role")
+        if (
+            role not in candidates
+            or not str(region.get("context_label") or "").strip()
+            or region.get("context_position") not in {"same_line", "adjacent_label_above"}
+        ):
+            continue
+
+        amount = region.get("amount_idr")
+        if isinstance(amount, int) and not isinstance(amount, bool) and amount >= 0:
+            candidates[role].append(amount)
+
+    role_counts = {role: len(values) for role, values in candidates.items()}
+    result: dict[str, Any] = {
+        "status": "insufficient_data",
+        "checked": False,
+        "role_counts": role_counts,
+        "missing_roles": [],
+        "ambiguous_roles": [],
+        "transfer_amount_idr": None,
+        "fee_amount_idr": None,
+        "calculated_debit_total_idr": None,
+        "detected_debit_total_idr": None,
+        "difference_idr": None,
+    }
+
+    try:
+        confidence_value = float(confidence) if confidence is not None else None
+    except (TypeError, ValueError):
+        confidence_value = None
+    if confidence_value is None or not (40 <= confidence_value <= 100):
+        result["status"] = "insufficient_confidence"
+        return result
+
+    result["missing_roles"] = [
+        role for role, values in candidates.items() if not values
+    ]
+    result["ambiguous_roles"] = [
+        role for role, values in candidates.items() if len(values) > 1
+    ]
+    if result["ambiguous_roles"]:
+        result["status"] = "ambiguous"
+        return result
+    if result["missing_roles"]:
+        result["status"] = "insufficient_data"
+        return result
+
+    transfer_amount = candidates["transfer_labeled"][0]
+    fee_amount = candidates["fee_labeled"][0]
+    detected_debit_total = candidates["debit_total_labeled"][0]
+    calculated_debit_total = transfer_amount + fee_amount
+    difference = detected_debit_total - calculated_debit_total
+
+    result.update({
+        "status": "consistent" if difference == 0 else "mismatch",
+        "checked": True,
+        "transfer_amount_idr": transfer_amount,
+        "fee_amount_idr": fee_amount,
+        "calculated_debit_total_idr": calculated_debit_total,
+        "detected_debit_total_idr": detected_debit_total,
+        "difference_idr": difference,
+    })
+    return result
 
 def _classify_amount_line(line_text: str) -> tuple[str, str | None]:
     """Classify an amount using explicit words on the same OCR line only."""
