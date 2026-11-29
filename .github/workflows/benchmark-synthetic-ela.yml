@@ -70,7 +70,7 @@ jobs:
             --split "$DATASET_SPLIT" \
             --output-dir data/ela-benchmark
       - name: Upload ELA benchmark report
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: buktiscope-synthetic-ela-${{ github.run_number }}
           path: data/ela-benchmark/
