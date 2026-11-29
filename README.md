@@ -117,11 +117,11 @@ The report contains exact visible-amount match rate, amount-read coverage, expec
 
 The ELA visualization can be evaluated against the coarse changed-field boxes in the synthetic dataset. Run the benchmark on the held-out test split:
 
-\`\`\`bash
+```bash
 python -m scripts.evaluate_ela --manifest data/synthetic/manifest.csv --split test --output-dir data/ela-benchmark
-\`\`\`
+```
 
-The report measures hotspot overlap with edited fields and hotspot presence in unmodified controls. Hotspot presence is not a false-positive rate, and these measurements do not establish whether a real receipt is authentic or fraudulent. The evaluator reuses the application's current ELA implementation and writes only aggregate metrics and synthetic sample metadata. See [docs/ELA_BENCHMARK.md](docs/ELA_BENCHMARK.md). GitHub Actions runs this benchmark for relevant pull requests and pushes to \`main\`, then uploads the report artifact.
+The report measures hotspot overlap with edited fields and hotspot presence in unmodified controls. Hotspot presence is not a false-positive rate, and these measurements do not establish whether a real receipt is authentic or fraudulent. The evaluator reuses the application's current ELA implementation and writes only aggregate metrics and synthetic sample metadata. See [docs/ELA_BENCHMARK.md](docs/ELA_BENCHMARK.md). GitHub Actions runs this benchmark for relevant pull requests and pushes to `main`, then uploads the report artifact.
 
 
 
