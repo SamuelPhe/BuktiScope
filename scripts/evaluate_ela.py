@@ -199,7 +199,12 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     unmodified = [item for item in records if item["class_label"] == "synthetic_unmodified"]
 
     coverage = [float(item["field_coverage"]) for item in edited]
-    raw_top3 = [float(item["top3_field_coverage"]) for item in edited]
+    # Raw tile scores are opt-in; callers that only test the thresholded summary remain valid.
+    raw_top3 = [
+        float(item["top3_field_coverage"])
+        for item in edited
+        if item.get("top3_field_coverage") is not None
+    ]
     localized = sum(value > 0 for value in coverage)
     raw_top3_localized = sum(value > 0 for value in raw_top3)
     return {
