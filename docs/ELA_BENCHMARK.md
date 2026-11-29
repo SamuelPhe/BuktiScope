@@ -23,15 +23,15 @@ The benchmark calls the same `_ela_analysis` function used by the application. I
 
 For the original dataset scenario, edited samples use the manifest's `manipulation_bbox_xyxy`, a coarse rectangle around the changed field. The evaluator measures how much of that rectangle is overlapped by the up-to-three ELA hotspot tiles. The tiles are cells from the application's existing 4×4 grid; their intersections do not overlap.
 
-A second, paired scenario constructs a controlled **post-compression local patch** for every edited sample. It takes the matching clean JPEG from the same source receipt, compresses the edited field crop separately at JPEG quality 72, pastes that crop onto the clean image, then exports the composite at quality 94. The resulting hotspot coverage is compared with the same field area on the matching untouched clean JPEG. This intentionally creates a local compression-history difference; it is a stress fixture, not a full simulation of real editing software.
+A second, paired scenario constructs two controlled **post-compression local patches** for every edited sample. It takes the matching clean JPEG from the same source receipt, compresses the edited field crop separately at JPEG quality 72 (moderate) and 35 (severe), pastes each crop onto the clean image, then exports the composite at quality 94. The resulting hotspot coverage is compared with the same field area on the matching untouched clean JPEG. These intentionally create local compression-history differences; they are stress fixtures, not full simulations of real editing software.
 
 For unmodified samples, the evaluator reports the share that has one or more ELA hotspots. This is deliberately called a **hotspot presence rate**, not a false-positive rate: the application does not use ELA as a binary manipulation classifier, and the benchmark has no validated anomaly threshold.
 
 ## Metrics
 
 - **Original-pipeline field overlap/coverage:** overlap and mean coverage for the existing pre-encoding edit fixtures.
-- **Post-compression patch overlap/coverage:** overlap and mean coverage after adding a separately compressed field patch to a clean JPEG.
-- **Paired clean coverage and coverage gain:** the same field's hotspot coverage on the untouched clean JPEG, plus the difference after patching.
+- **Post-compression patch overlap/coverage:** overlap and mean coverage after adding a separately compressed field patch to a clean JPEG, reported separately for patch qualities 72 and 35.
+- **Paired clean coverage and coverage gain:** the same field's hotspot coverage on the untouched clean JPEG, plus the difference after patching at each quality.
 - **Hotspot presence rate:** share of unmodified control images that contain at least one hotspot.
 - **Mean hotspot count:** average number of hotspots per image, separately for edited and unmodified samples.
 - **Per-variant and per-layout summaries:** diagnostic breakdowns that show where the current visualization behaves differently.
@@ -52,7 +52,7 @@ The default held-out test run (seed `20261127`, ten source receipts per split) e
 
 This is a baseline for the dataset's current edit-generation pipeline, not a general conclusion about ELA. The current generator applies the field replacement to the in-memory receipt image, then saves the complete edited image as JPEG at quality 94. The changed field and the surrounding image therefore receive the same final JPEG encoding pass. This does not model a local patch inserted into an already-compressed JPEG, where the edited region can carry a different compression history.
 
-The result shows that the current ELA configuration does not localize these simple pre-encoding field replacements. The paired post-compression patch experiment below is designed to test the separate compression-history case. Do not change the risk score based on this synthetic baseline.
+The result shows that the current ELA configuration does not localize these simple pre-encoding field replacements. An additional quality-72 local-patch run also produced no hotspot overlap on the 30 paired edited samples. The benchmark now compares both quality 72 and a severe quality-35 patch so the strength of a local compression mismatch can be studied. Do not change the risk score based on this synthetic baseline.
 
 ## Output and privacy
 
