@@ -7,6 +7,12 @@ on:
       - "app/analyzer.py"
       - "scripts/build_synthetic_dataset.py"
       - "scripts/evaluate_ocr.py"
+  pull_request:
+    paths:
+      - ".github/workflows/benchmark-synthetic-ocr.yml"
+      - "app/analyzer.py"
+      - "scripts/build_synthetic_dataset.py"
+      - "scripts/evaluate_ocr.py"
   push:
     branches:
       - main
