@@ -208,7 +208,7 @@ function renderResult(data) {
   const ela = document.querySelector('#ela-content');
   const previewDataUrl = data.ela?.preview_data_url;
   const safePreviewDataUrl = typeof previewDataUrl === 'string' &&
-    /^data:image\\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(previewDataUrl)
+    /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(previewDataUrl)
     ? previewDataUrl
     : null;
   if (data.ela && data.ela.available && safePreviewDataUrl) {
