@@ -148,9 +148,8 @@ def test_evaluate_manifest_writes_aggregate_and_sample_reports(tmp_path, monkeyp
     assert summary["metrics"]["edited"]["mean_field_coverage"] == 0.5
     assert summary["metrics"]["unmodified"]["hotspot_presence_rate"] == 1.0
     assert json.loads((output_dir / "summary.json").read_text(encoding="utf-8")) == summary
-    sample_rows = list(csv.DictReader(
-        (output_dir / "samples.csv").open("r", newline="", encoding="utf-8")
-    ))
+    with (output_dir / "samples.csv").open("r", newline="", encoding="utf-8") as handle:
+        sample_rows = list(csv.DictReader(handle))
     assert len(sample_rows) == 2
     assert sample_rows[0]["field_coverage"] == "0.5000"
     assert json.loads(sample_rows[0]["hotspots_json"])[0]["x"] == 10
