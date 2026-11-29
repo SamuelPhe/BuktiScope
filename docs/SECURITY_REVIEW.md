@@ -14,29 +14,29 @@
 
 | Area | Observed control | Remaining limitation |
 |---|---|---|
-| Request body | Streamed in memory with a 10 MB cap | No request rate limit or per-client quota |
+| Request body | Streamed in memory with a 10 MB cap; invalid amount/recipient headers are rejected before body consumption; at most two active analysis requests per process | No per-client rate limit or request quota; each process has its own concurrency limit |
 | Image decoding | Actual decoded format must be JPEG, PNG, or WEBP; decoded size is limited to 20 MP | Pillow/native image libraries still need routine updates |
 | File name | Returned name is reduced to a 100-character safe character set | It is a display label, not a trusted identity |
-| OCR process | Tesseract is invoked with an argument list, receives image data through stdin, and each subprocess has a timeout | Several OCR passes may occur; total request duration is not capped by one global deadline |
+| OCR process | Tesseract is invoked with an argument list, receives image data through stdin, and each subprocess has a timeout; image/OCR analysis runs in an AnyIO worker thread | Several OCR passes may occur; total request duration is not capped by one global deadline |
 | Metadata | Only selected software and timestamp values are returned; full EXIF/GPS data is not copied into the response | Selected metadata can still reveal information about the image's origin |
 | Image retention | The application does not write the original evidence image to an upload folder or database | OS, reverse proxy, host, or process-manager logging/retention is outside this application's control |
 | Browser storage | No `localStorage`, `sessionStorage`, or IndexedDB use was found in the frontend | The current page holds the report in browser memory until it is closed or replaced |
 | UI rendering | OCR text and most dynamic strings are rendered using `textContent` or HTML escaping | Continue treating every OCR/metadata-derived value as untrusted |
-| Duplicate detection | SHA-256 and perceptual hashes are held in bounded in-memory collections and cleared at process shutdown | The analyzer is a module-level singleton, so requests handled by one process share duplicate history |
+| Duplicate detection | SHA-256 and perceptual hashes are held in bounded in-memory collections, protected by a lock, and cleared at process shutdown | The analyzer is a module-level singleton, so requests handled by one process still share duplicate history |
 
 ## Deployment blockers
 
 The current application is intended for trusted local use. It must not be exposed directly as a public, multi-user service.
 
 1. **No authentication or user isolation.** The API does not identify callers. The module-level analyzer shares duplicate history between requests in the same process. A caller could therefore observe a duplicate/near-duplicate signal caused by another caller's upload.
-2. **No rate limiting or concurrency policy.** Repeated image submissions can consume CPU and memory. OCR and image analysis are synchronous work performed inside an async request handler, so a long analysis can block the event loop and delay other requests.
+2. **No per-client rate limiting or global concurrency policy.** The application now validates relevant headers before reading the body, limits active upload/analysis requests to two per process, and runs image/OCR work in a worker thread. This keeps heavy work off the event loop and bounds concurrent in-process buffers, but it does not impose per-client quotas, coordinate limits across multiple worker processes, or cap total request duration.
 3. **No deployment privacy guarantee.** Reverse proxies, hosts, process managers, browser extensions, and operating systems may retain request metadata or other state independently of this code.
 4. **No formal deployment security assessment.** This review did not run a penetration test, dynamic fuzzing campaign, dependency vulnerability audit, TLS/proxy review, or multi-user isolation test.
 
 ## Required before any public or multi-user deployment
 
 - Add authentication and isolate analysis state by authenticated user or request/session; alternatively, disable cross-request duplicate tracking.
-- Add request rate limits, body/header limits at the reverse proxy, and a bounded concurrency/worker strategy for image and OCR processing.
+- Add per-client request rate limits and body/header limits at the reverse proxy; retain and load-test the in-process concurrency limit or move heavy processing to a separately bounded worker service.
 - Serve only over HTTPS behind a reviewed reverse proxy; define access-log, error-log, and retention rules that do not collect receipt contents or OCR text.
 - Review security headers, CORS policy, secrets/configuration, dependency vulnerability reports, and host-level temporary storage.
 - Perform abuse testing with malformed images, decompression-bomb cases, repeated large requests, long OCR workloads, and concurrent clients.
