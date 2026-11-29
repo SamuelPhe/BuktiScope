@@ -121,7 +121,7 @@ The ELA visualization can be evaluated against the coarse changed-field boxes in
 python -m scripts.evaluate_ela --manifest data/synthetic/manifest.csv --split test --output-dir data/ela-benchmark
 ```
 
-The report measures hotspot overlap with edited fields and hotspot presence in unmodified controls. Hotspot presence is not a false-positive rate, and these measurements do not establish whether a real receipt is authentic or fraudulent. The evaluator reuses the application's current ELA implementation and writes only aggregate metrics and synthetic sample metadata. See [docs/ELA_BENCHMARK.md](docs/ELA_BENCHMARK.md). GitHub Actions runs this benchmark for relevant pull requests and pushes to `main`, then uploads the report artifact.
+The report compares original pre-encoding edits with paired JPEG patch simulations (quality 72 and 35), measuring hotspot overlap against the changed field and its matching clean source. Hotspot presence is not a false-positive rate, and these measurements do not establish whether a real receipt is authentic or fraudulent. The evaluator reuses the application's current ELA implementation and writes only aggregate metrics and synthetic sample metadata. See [docs/ELA_BENCHMARK.md](docs/ELA_BENCHMARK.md). GitHub Actions runs this benchmark for relevant pull requests and pushes to `main`, then uploads the report artifact.
 
 
 
