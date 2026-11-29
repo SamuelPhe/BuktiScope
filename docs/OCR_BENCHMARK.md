@@ -47,6 +47,23 @@ The API reports the selected method as `ocr_strategy` (`transfer_label_roi_psm6`
 
 The report includes aggregate OCR and transaction-consistency metrics, per-variant and per-layout breakdowns, breakdowns by amount format and typography profile, and all nine layout/typography cross-groups in each default split. Each grouped section also reports how often each OCR strategy was used. The manifest's `visible_amount_idr` is the transfer-amount target because the benchmark asks what OCR can read in the image as it exists, including deliberately edited variants. The dense-context fixture deliberately includes admin-fee and total-debit values. Same-line amount-role labels help separate them, but depend on OCR correctly reading the nearby words and are not a universal template parser or proof of transaction semantics. The transaction-consistency metric is only evaluated on samples where all three roles can be read unambiguously; it does not raise the application's risk score.
 
+## Initial transaction consistency baseline (29 November 2026)
+
+The default held-out test run (seed `20261127`, Tesseract 5.5.0, 180 images) produced:
+
+| Metric | Result |
+|---|---:|
+| Samples with all three explicit amount roles | 10 / 180 |
+| Samples checked arithmetically | 10 |
+| Checked samples with matching sum | 10 / 10 (100%) |
+| Checked samples with mismatch | 0 |
+| Samples without enough labelled data | 170 |
+| OCR confidence on the dense-context group | 94.23 average |
+
+All ten `dense_amount_context` samples had one transfer-labeled amount, one admin-fee amount, and one debit-total amount. OCR read 10/10 target transfer amounts exactly and found the two additional monetary values per sample (20 non-target candidates in total). The role-aware arithmetic check confirmed the visible equation in all ten samples.
+
+This is a narrow, positive sanity baseline: only ten controlled synthetic images exercised the arithmetic check, all generated from the same fictional renderer. It does **not** test the mismatch-detection rate on real bank receipts, nor does a 100% match rate prove real-world reliability. The other 170 samples intentionally did not include all three required roles and were left unassessed rather than guessed. Unit tests separately cover a synthetic 500-Rupiah arithmetic mismatch, missing roles, duplicate candidates, low OCR confidence, and unavailable OCR. The mismatch path remains informational and adds zero risk points.
+
 ## Output and privacy
 
 The script writes:
