@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import io
+import json
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -158,6 +158,10 @@ def _build_postcompression_patch(
 ) -> Image.Image:
     """Paste a separately JPEG-compressed field into a JPEG base, then export again."""
     x0, y0, x1, y1 = bbox
+    if base.size != edited.size:
+        raise ValueError("Base and edited images must have the same dimensions")
+    if x0 < 0 or y0 < 0 or x1 > base.width or y1 > base.height:
+        raise ValueError("Post-compression patch box is outside the image")
 
     # The patch gets its own JPEG compression pass before being placed on the base image.
     patch_buffer = io.BytesIO()
@@ -404,7 +408,10 @@ def main() -> None:
         summary = evaluate_manifest(args.manifest, args.split, args.output_dir)
     except (FileNotFoundError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
-    print(json.dumps(summary["metrics"], indent=2))
+    print(json.dumps({
+        "single_export_replacement": summary["metrics"],
+        "post_compression_patch": summary["post_compression_patch"],
+    }, indent=2))
 
 
 if __name__ == "__main__":
