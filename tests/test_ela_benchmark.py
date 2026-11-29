@@ -11,7 +11,7 @@ from scripts import evaluate_ela
 
 
 FIELDS = (
-    "sample_id", "split", "path", "variant", "class_label",
+    "sample_id", "source_receipt_id", "split", "path", "variant", "class_label",
     "manipulation_bbox_xyxy", "synthetic_only", "layout_id",
     "quality_transform", "manipulation",
 )
@@ -38,10 +38,12 @@ def _row(
     class_label: str,
     bbox: str = "",
     path: str | None = None,
+    source_id: str | None = None,
 ) -> dict[str, str]:
     variant = "edited_amount" if class_label == "synthetic_edited" else "clean"
     return {
         "sample_id": sample_id,
+        "source_receipt_id": source_id or sample_id,
         "split": "test",
         "path": path or f"images/test/{sample_id}.jpg",
         "variant": variant,
@@ -60,6 +62,18 @@ def test_field_coverage_measures_overlap_with_edited_field():
         [{"x": 10, "y": 10, "width": 10, "height": 20}],
     )
     assert coverage == 0.5
+
+
+def test_postcompression_patch_keeps_the_edit_inside_the_selected_field():
+    base = Image.new("RGB", (64, 64), "white")
+    edited = Image.new("RGB", (64, 64), "black")
+
+    patched = evaluate_ela._build_postcompression_patch(
+        base, edited, (16, 16, 48, 48)
+    )
+
+    assert patched.getpixel((32, 32))[0] < 80
+    assert patched.getpixel((5, 5))[0] > 200
 
 
 def test_load_manifest_rejects_real_or_unmarked_evidence(tmp_path):
@@ -123,8 +137,9 @@ def test_evaluate_manifest_writes_aggregate_and_sample_reports(tmp_path, monkeyp
     manifest = _write_dataset(
         tmp_path,
         [
-            _row("a-edited", "synthetic_edited", "[10, 10, 30, 30]"),
-            _row("b-control", "synthetic_unmodified"),
+            _row("a-clean", "synthetic_unmodified", source_id="receipt-a"),
+            _row("a-edited", "synthetic_edited", "[10, 10, 30, 30]", source_id="receipt-a"),
+            _row("b-control", "synthetic_unmodified", source_id="receipt-b"),
         ],
     )
     calls = 0
@@ -134,7 +149,7 @@ def test_evaluate_manifest_writes_aggregate_and_sample_reports(tmp_path, monkeyp
         calls += 1
         hotspot = (
             {"x": 10, "y": 10, "width": 10, "height": 20}
-            if calls == 1
+            if calls == 4
             else {"x": 0, "y": 0, "width": 10, "height": 10}
         )
         return {"available": True, "hotspots": [hotspot]}
@@ -144,12 +159,17 @@ def test_evaluate_manifest_writes_aggregate_and_sample_reports(tmp_path, monkeyp
 
     summary = evaluate_ela.evaluate_manifest(manifest, "test", output_dir)
 
-    assert summary["metrics"]["edited"]["field_overlap_rate"] == 1.0
-    assert summary["metrics"]["edited"]["mean_field_coverage"] == 0.5
+    assert summary["metrics"]["edited"]["field_overlap_rate"] == 0.0
     assert summary["metrics"]["unmodified"]["hotspot_presence_rate"] == 1.0
+    assert summary["post_compression_patch"]["patched_field_overlap_rate"] == 1.0
+    assert summary["post_compression_patch"]["patched_mean_field_coverage"] == 0.5
+    assert summary["post_compression_patch"]["paired_clean_mean_field_coverage"] == 0.0
     assert json.loads((output_dir / "summary.json").read_text(encoding="utf-8")) == summary
     with (output_dir / "samples.csv").open("r", newline="", encoding="utf-8") as handle:
         sample_rows = list(csv.DictReader(handle))
-    assert len(sample_rows) == 2
-    assert sample_rows[0]["field_coverage"] == "0.5000"
-    assert json.loads(sample_rows[0]["hotspots_json"])[0]["x"] == 10
+    assert len(sample_rows) == 4
+    patch_row = sample_rows[-1]
+    assert patch_row["scenario"] == "postcompression_local_patch"
+    assert patch_row["field_coverage"] == "0.5000"
+    assert patch_row["paired_clean_field_coverage"] == "0.0000"
+    assert json.loads(patch_row["hotspots_json"])[0]["x"] == 10
