@@ -8,8 +8,9 @@ import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
+from threading import Lock
 from typing import Any
 
 import numpy as np
@@ -41,6 +42,7 @@ class Analyzer:
 
     seen_hashes: set[str]
     seen_phashes: dict[str, str]
+    state_lock: Lock = field(default_factory=Lock, repr=False, compare=False)
 
     @classmethod
     def create(cls) -> "Analyzer":
@@ -103,27 +105,30 @@ class Analyzer:
                     f"Informasi perangkat lunak: {software[:120]}.", 0,
                 ))
 
-        duplicate = sha256 in self.seen_hashes
-        nearest_match: dict[str, Any] | None = None
-        if image_phash and not duplicate:
-            candidates = (
-                (hamming_distance(image_phash, previous_hash), previous_sha)
-                for previous_sha, previous_hash in self.seen_phashes.items()
-                if previous_sha != sha256
-            )
-            nearest_distance, nearest_sha = min(candidates, default=(65, ""))
-            if nearest_distance <= 6:
-                nearest_match = {
-                    "hamming_distance": nearest_distance,
-                    "previous_sha256_prefix": nearest_sha[:16],
-                }
+        # Protect membership checks, pHash iteration, and cache updates as one
+        # operation; parallel worker threads must not mutate the dict mid-iteration.
+        with self.state_lock:
+            duplicate = sha256 in self.seen_hashes
+            nearest_match: dict[str, Any] | None = None
+            if image_phash and not duplicate:
+                candidates = (
+                    (hamming_distance(image_phash, previous_hash), previous_sha)
+                    for previous_sha, previous_hash in self.seen_phashes.items()
+                    if previous_sha != sha256
+                )
+                nearest_distance, nearest_sha = min(candidates, default=(65, ""))
+                if nearest_distance <= 6:
+                    nearest_match = {
+                        "hamming_distance": nearest_distance,
+                        "previous_sha256_prefix": nearest_sha[:16],
+                    }
 
-        self.seen_hashes.add(sha256)
-        if image_phash:
-            self.seen_phashes[sha256] = image_phash
-        if len(self.seen_hashes) > 5_000:
-            self.seen_hashes = {sha256}
-            self.seen_phashes = {sha256: image_phash} if image_phash else {}
+            self.seen_hashes.add(sha256)
+            if image_phash:
+                self.seen_phashes[sha256] = image_phash
+            if len(self.seen_hashes) > 5_000:
+                self.seen_hashes = {sha256}
+                self.seen_phashes = {sha256: image_phash} if image_phash else {}
 
         if duplicate:
             score += 35
