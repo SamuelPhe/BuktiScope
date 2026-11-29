@@ -172,6 +172,7 @@ def test_oversized_content_length_is_rejected_before_reading_body():
 def test_security_headers_and_api_no_store_policy():
     with TestClient(app) as client:
         home = client.get("/")
+        static_home = client.get("/static/index.html")
         health = client.get("/api/health")
 
     assert home.headers["x-content-type-options"] == "nosniff"
@@ -179,6 +180,7 @@ def test_security_headers_and_api_no_store_policy():
     assert home.headers["referrer-policy"] == "no-referrer"
     assert home.headers["cross-origin-resource-policy"] == "same-origin"
     policy = home.headers["content-security-policy"]
+    assert static_home.headers["content-security-policy"] == policy
     assert "default-src 'self'" in policy
     assert "script-src 'self'" in policy
     assert "frame-ancestors 'none'" in policy
